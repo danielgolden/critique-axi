@@ -1,16 +1,16 @@
 {
-  "name": "lavish-axi",
+  "name": "interactive-ui",
   "version": "0.1.52",
   "packageManager": "pnpm@11.1.1",
-  "description": "HTML is the new markdown. Lavish is the new editor for your HTML artifacts.",
+  "description": "Annotate the app UI you and your agent are building together, and send feedback straight to the agent.",
   "type": "module",
   "bin": {
-    "lavish-axi": "dist/cli.mjs"
+    "interactive-ui": "dist/cli.mjs"
   },
   "files": [
     "dist",
     "plugin.json",
-    "skills/lavish",
+    "skills/interactive-ui",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     "README.md"
@@ -60,12 +60,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunchenguid/lavish-axi.git"
+    "url": "git+https://github.com/danielgolden/interactive-ui.git"
   },
   "bugs": {
-    "url": "https://github.com/kunchenguid/lavish-axi/issues"
+    "url": "https://github.com/danielgolden/interactive-ui/issues"
   },
-  "homepage": "https://github.com/kunchenguid/lavish-axi#readme",
+  "homepage": "https://github.com/danielgolden/interactive-ui#readme",
   "publishConfig": {
     "access": "public"
   }

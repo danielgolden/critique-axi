@@ -1,6 +1,6 @@
 /* global CSS, Element, document, parent, window */
 
-export const LAVISH_INTERNAL_QUEUE_KEY = "_lavishQueueKey";
+export const INTERNAL_QUEUE_KEY_FIELD = "_iuiQueueKey";
 
 export const MODE_TOGGLE_HOTKEY_KEY = "i";
 
@@ -11,7 +11,7 @@ export function isModeToggleHotkeyEvent(event) {
 
 // Derive the browser-only replacement key used to collapse unsent updates for the same input.
 // The key is stripped by the chrome before prompts are sent to the server or returned by poll.
-export function deriveLavishQueueKey(element, options = {}) {
+export function deriveQueueKey(element, options = {}) {
   function stringValue(value) {
     return value === null || value === undefined ? "" : String(value);
   }
@@ -60,7 +60,9 @@ export function deriveLavishQueueKey(element, options = {}) {
     const scope = closestElementMatching(el, "form,fieldset") || el?.parentElement || el;
     const tag = tagName(scope) || "scope";
     const explicit = stringValue(
-      attributeValue(scope, "data-lavish-question") || attributeValue(scope, "id") || attributeValue(scope, "name"),
+      attributeValue(scope, "data-interactive-ui-question") ||
+        attributeValue(scope, "id") ||
+        attributeValue(scope, "name"),
     ).trim();
     if (explicit) return `${tag}:${explicit}`;
     return elementPath(scope) || tag;
@@ -80,8 +82,8 @@ export function deriveLavishQueueKey(element, options = {}) {
     return stringValue(options.queueKey).trim();
   }
 
-  const question = closestElementMatching(element, "[data-lavish-question]");
-  const questionKey = stringValue(attributeValue(question, "data-lavish-question")).trim();
+  const question = closestElementMatching(element, "[data-interactive-ui-question]");
+  const questionKey = stringValue(attributeValue(question, "data-interactive-ui-question")).trim();
   if (questionKey) return `question:${questionKey}`;
 
   const tag = tagName(element);
@@ -215,7 +217,7 @@ export function partitionDroppedFiles(dataTransfer, acceptedMime) {
 }
 
 /**
- * Decide whether an incoming `lavish:attachmentResult` may be applied to this
+ * Decide whether an incoming `iui:attachmentResult` may be applied to this
  * document's chips. Two independent conditions, both required:
  *
  * 1. It came from the chrome (`event.source === parent`). The SDK's listener is on
@@ -287,7 +289,7 @@ export function createArtifactSdk(
   // server re-validates size and enforces the per-prompt count/byte caps at queue
   // time (see attachment-store.js), rejecting the entire send batch on a mismatch
   // so the chrome can preserve the queue and surface the correction to the user.
-  // The count cap mirrors the server's LAVISH_AXI_MAX_ATTACHMENTS_PER_PROMPT, passed
+  // The count cap mirrors the server's INTERACTIVE_UI_MAX_ATTACHMENTS_PER_PROMPT, passed
   // in via createSdkJs (W1); the literal 4 is only the fallback when the SDK runs
   // without that wiring (e.g. a unit-test call to createArtifactSdk).
   const ATTACHMENT_MAX_COUNT =
@@ -327,26 +329,26 @@ export function createArtifactSdk(
   function attachmentChipHtml(item, index) {
     const name = escapeAnnotationText(item.name || "image");
     const thumb = item.url
-      ? '<img class="lavish-attachment-thumb" src="' + escapeAnnotationText(item.url) + '" alt="">'
-      : '<span class="lavish-attachment-thumb lavish-attachment-thumb-empty" aria-hidden="true"></span>';
+      ? '<img class="iui-attachment-thumb" src="' + escapeAnnotationText(item.url) + '" alt="">'
+      : '<span class="iui-attachment-thumb iui-attachment-thumb-empty" aria-hidden="true"></span>';
     let status = "";
-    if (item.status === "uploading") status = '<span class="lavish-attachment-status">Uploading…</span>';
+    if (item.status === "uploading") status = '<span class="iui-attachment-status">Uploading…</span>';
     else if (item.status === "error")
       status =
-        '<span class="lavish-attachment-status lavish-attachment-status-error">' +
+        '<span class="iui-attachment-status iui-attachment-status-error">' +
         escapeAnnotationText(item.error || "Upload failed") +
         "</span>";
     // Only a real (retryable) upload gets a Retry button; a rejected non-image has no file.
     const retry =
       item.status === "error" && item.file
-        ? '<button type="button" class="lavish-attachment-retry" data-attachment-retry="' + index + '">Retry</button>'
+        ? '<button type="button" class="iui-attachment-retry" data-attachment-retry="' + index + '">Retry</button>'
         : "";
     return (
-      '<div class="lavish-attachment-chip' +
+      '<div class="iui-attachment-chip' +
       (item.status === "error" ? " is-error" : "") +
       '">' +
       thumb +
-      '<span class="lavish-attachment-body"><span class="lavish-attachment-name" title="' +
+      '<span class="iui-attachment-body"><span class="iui-attachment-name" title="' +
       name +
       '">' +
       name +
@@ -354,7 +356,7 @@ export function createArtifactSdk(
       status +
       "</span>" +
       retry +
-      '<button type="button" class="lavish-attachment-remove" data-attachment-remove="' +
+      '<button type="button" class="iui-attachment-remove" data-attachment-remove="' +
       index +
       '" aria-label="Remove image" title="Remove">' +
       REMOVE_ICON +
@@ -412,7 +414,7 @@ export function createArtifactSdk(
           // Route through postArtifactMessage so the message carries the current
           // artifact_load_token - the chrome drops any artifact message without it
           // before the upload handler ever runs.
-          postArtifactMessage("lavish:uploadAttachment", {
+          postArtifactMessage("iui:uploadAttachment", {
             nonce: ATTACHMENT_NONCE,
             localId: item.localId,
             name: item.name,
@@ -689,25 +691,25 @@ export function createArtifactSdk(
   }
 
   function isLavishUi(el) {
-    return !!(el && el.closest && el.closest("[data-lavish-ui]"));
+    return !!(el && el.closest && el.closest("[data-interactive-ui]"));
   }
 
   function isLavishAction(el) {
-    return !!(el && el.closest && el.closest("[data-lavish-action]"));
+    return !!(el && el.closest && el.closest("[data-interactive-ui-action]"));
   }
 
   // Native interactive controls (radios, checkboxes, inputs, selects, buttons,
   // labels, disclosure summaries, editable regions) should toggle/focus/type
   // natively instead of triggering annotation, just like elements marked with
-  // data-lavish-action.
+  // data-interactive-ui-action.
   function isInteractiveControl(el) {
     return isNativeInteractive(el);
   }
 
   function highlightElement(el) {
     if (!el) return;
-    el.style.outline = "var(--lavish-annotate-outline,2px solid #f4c95d)";
-    el.style.outlineOffset = "var(--lavish-annotate-offset,2px)";
+    el.style.outline = "var(--iui-annotate-outline,2px solid #f4c95d)";
+    el.style.outlineOffset = "var(--iui-annotate-offset,2px)";
   }
 
   function clearHighlight(el) {
@@ -716,7 +718,7 @@ export function createArtifactSdk(
 
   function clearTextHighlight() {
     if (!shadow) return;
-    for (const el of [...shadow.querySelectorAll(".lavish-text-highlight")]) el.remove();
+    for (const el of [...shadow.querySelectorAll(".iui-text-highlight")]) el.remove();
   }
 
   function highlightTextRange(range) {
@@ -725,7 +727,7 @@ export function createArtifactSdk(
     for (const rect of [...range.getClientRects()]) {
       if (rect.width <= 0 || rect.height <= 0) continue;
       const mark = document.createElement("div");
-      mark.className = "lavish-text-highlight";
+      mark.className = "iui-text-highlight";
       mark.style.left = rect.left + "px";
       mark.style.top = rect.top + "px";
       mark.style.width = rect.width + "px";
@@ -736,12 +738,12 @@ export function createArtifactSdk(
 
   function setAnnotationMode(enabled) {
     annotationMode = !!enabled;
-    let style = document.getElementById("lavish-cursor-style");
+    let style = document.getElementById("iui-cursor-style");
     if (annotationMode && !style) {
       style = document.createElement("style");
-      style.id = "lavish-cursor-style";
+      style.id = "iui-cursor-style";
       style.textContent =
-        ":root{--lavish-accent:#f4c95d;--lavish-annotate-outline:2px solid var(--lavish-accent);--lavish-annotate-offset:2px}*{cursor:default!important}[data-lavish-action],[data-lavish-action] *{cursor:pointer!important}input,textarea,[contenteditable]:not([contenteditable='false']){cursor:text!important}button,select,label,option,input[type='button'],input[type='submit'],input[type='reset'],input[type='checkbox'],input[type='radio'],input[type='file'],input[type='color'],input[type='range'],input[type='image']{cursor:pointer!important}";
+        ":root{--iui-accent:#f4c95d;--iui-annotate-outline:2px solid var(--iui-accent);--iui-annotate-offset:2px}*{cursor:default!important}[data-interactive-ui-action],[data-interactive-ui-action] *{cursor:pointer!important}input,textarea,[contenteditable]:not([contenteditable='false']){cursor:text!important}button,select,label,option,input[type='button'],input[type='submit'],input[type='reset'],input[type='checkbox'],input[type='radio'],input[type='file'],input[type='color'],input[type='range'],input[type='image']{cursor:pointer!important}";
       document.head.appendChild(style);
     }
     if (!annotationMode && style) style.remove();
@@ -750,13 +752,13 @@ export function createArtifactSdk(
 
   function queuePrompt(prompt, options = {}) {
     const originElement = options.element || document.activeElement || document.body;
-    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, attachments?: Array<{ id: string, name?: string }>, _lavishQueueKey?: string }} */
+    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, attachments?: Array<{ id: string, name?: string }>, _iuiQueueKey?: string }} */
     const item = {
       ...context(originElement),
       prompt: String(prompt || ""),
     };
     const queueKey = typeof deriveQueueKey === "function" ? deriveQueueKey(originElement, options) : "";
-    if (queueKey) item._lavishQueueKey = String(queueKey);
+    if (queueKey) item._iuiQueueKey = String(queueKey);
 
     if (options.uid) item.uid = String(options.uid);
     if (options.selector) item.selector = String(options.selector);
@@ -777,15 +779,15 @@ export function createArtifactSdk(
       if (attachments.length) item.attachments = attachments;
     }
 
-    postArtifactMessage("lavish:queuePrompt", { prompt: item });
+    postArtifactMessage("iui:queuePrompt", { prompt: item });
   }
 
   function sendQueuedPrompts() {
-    postArtifactMessage("lavish:sendQueuedPrompts");
+    postArtifactMessage("iui:sendQueuedPrompts");
   }
 
   function endSession() {
-    postArtifactMessage("lavish:endSession");
+    postArtifactMessage("iui:endSession");
   }
 
   function snapshot() {
@@ -822,7 +824,7 @@ export function createArtifactSdk(
       return;
     }
     if (resolved.origin !== window.location.origin) return;
-    postArtifactMessage("lavish:artifactAssetFailure", {
+    postArtifactMessage("iui:artifactAssetFailure", {
       detail: "<" + tag + "> could not load " + resolved.pathname,
     });
   }
@@ -846,7 +848,7 @@ export function createArtifactSdk(
   }
 
   function collectReviewState() {
-    const card = shadow ? shadow.querySelector(".lavish-annotation-card") : null;
+    const card = shadow ? shadow.querySelector(".iui-annotation-card") : null;
     const textarea = card ? card.querySelector("textarea") : null;
     const text = textarea ? String(textarea.value || "") : "";
     return {
@@ -863,7 +865,7 @@ export function createArtifactSdk(
     if (reviewStateTimer) window.clearTimeout(reviewStateTimer);
     reviewStateTimer = window.setTimeout(() => {
       reviewStateTimer = 0;
-      postArtifactMessage("lavish:reviewState", { state: collectReviewState() });
+      postArtifactMessage("iui:reviewState", { state: collectReviewState() });
     }, 120);
   }
 
@@ -880,13 +882,13 @@ export function createArtifactSdk(
     if (shadow) return shadow;
 
     const host = document.createElement("div");
-    host.className = "lavish-annotation-root";
-    host.setAttribute("data-lavish-ui", "annotation-root");
+    host.className = "iui-annotation-root";
+    host.setAttribute("data-interactive-ui", "annotation-root");
     document.documentElement.appendChild(host);
 
     shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = `:host{all:initial;position:fixed;z-index:2147483647;left:0;top:0;color-scheme:dark;--ink-900:#0f1115;--ink-800:#11141a;--ink-700:#171a21;--ink-600:#1c212b;--steel-700:#2a2f3a;--steel-600:#303745;--steel-500:#3c4557;--steel-400:#8c96aa;--steel-300:#aeb6c6;--steel-200:#b9c0cf;--steel-100:#d8deea;--cream-50:#fffbf3;--cream-100:#f7f3ea;--cream-200:#e8e1cf;--brass-500:#f4c95d;--brass-400:#ffd877;--brass-ink:#17130a;--bg:var(--ink-900);--bg-panel:var(--ink-800);--bg-elevated:var(--ink-600);--fg:var(--cream-100);--fg-faint:var(--steel-300);--border:var(--steel-600);--accent:#f4c95d;--accent-hover:#ffd877;--font-sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--radius-md:10px;--radius-xl:14px;--shadow-floating:0 20px 70px rgba(0,0,0,.35);font-family:var(--font-sans)}*{box-sizing:border-box}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.lavish-text-highlight{position:fixed;pointer-events:none;background:rgba(244,201,93,.28);border-radius:2px;box-shadow:0 0 0 1px rgba(244,201,93,.45)}.lavish-annotation-card{position:fixed;width:min(320px,calc(100vw - 24px));padding:12px;border-radius:var(--radius-xl);background:var(--bg-panel);color:var(--fg);border:1px solid var(--accent);box-shadow:var(--shadow-floating);font:14px/1.4 var(--font-sans)}.lavish-heading{font-weight:700;margin-bottom:6px}.lavish-annotation-card textarea{width:100%;min-height:86px;resize:vertical;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg);color:var(--fg);padding:9px;font:inherit;font-family:var(--font-sans)}.lavish-annotation-card textarea::placeholder{color:var(--fg-faint)}.lavish-annotation-card .lavish-hint{margin-top:6px;font-size:11px;color:var(--fg-faint)}.lavish-annotation-card .lavish-hint-alert{color:#ff9d7a;font-weight:700}.lavish-annotation-card .lavish-row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.lavish-annotation-card button{border:0;border-radius:var(--radius-md);padding:8px 10px;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer}.lavish-annotation-card button:active{opacity:.85}.lavish-annotation-card .lavish-send{background:var(--accent);color:var(--brass-ink)}.lavish-annotation-card .lavish-send:hover{background:var(--accent-hover)}.lavish-annotation-card .lavish-cancel{background:var(--steel-700);color:var(--fg)}.lavish-annotation-card.is-dropping{outline:2px dashed var(--accent);outline-offset:3px}.lavish-attachments{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:176px;overflow-y:auto}.lavish-attachment-chip{display:flex;align-items:center;gap:8px;padding:6px;border-radius:var(--radius-md);background:var(--bg);border:1px solid var(--border)}.lavish-attachment-chip.is-error{border-color:#e0623d}.lavish-attachment-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;background:var(--ink-700);flex:0 0 auto}.lavish-attachment-thumb-empty{display:inline-block}.lavish-attachment-body{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}.lavish-attachment-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lavish-attachment-status{font-size:11px;color:var(--fg-faint)}.lavish-attachment-status-error{color:#ff9d7a}.lavish-attachment-retry{flex:0 0 auto;padding:4px 8px;font-size:11px;font-weight:700;border-radius:8px;background:var(--steel-700);color:var(--fg);cursor:pointer;border:0}.lavish-attachment-remove{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0!important;border-radius:50%;background:transparent;color:rgba(255,255,255,.85);cursor:pointer;border:0}.lavish-attachment-remove:hover{background:rgba(255,255,255,.14);color:#fff}.lavish-attach-row{margin-top:8px}.lavish-attach{display:inline-flex;align-items:center;gap:6px;padding:6px 9px!important;background:var(--steel-700)!important;color:var(--fg)!important;font-size:12px!important}.lavish-attach:hover{background:var(--steel-600)!important}.lavish-reveal-marker{position:fixed;pointer-events:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 4px rgba(244,201,93,.22);animation:lavish-reveal-pulse 2.4s var(--ease,ease-out) forwards}@keyframes lavish-reveal-pulse{0%{opacity:0}12%{opacity:1}70%{opacity:1}100%{opacity:0}}`;
+    style.textContent = `:host{all:initial;position:fixed;z-index:2147483647;left:0;top:0;color-scheme:dark;--ink-900:#0f1115;--ink-800:#11141a;--ink-700:#171a21;--ink-600:#1c212b;--steel-700:#2a2f3a;--steel-600:#303745;--steel-500:#3c4557;--steel-400:#8c96aa;--steel-300:#aeb6c6;--steel-200:#b9c0cf;--steel-100:#d8deea;--cream-50:#fffbf3;--cream-100:#f7f3ea;--cream-200:#e8e1cf;--brass-500:#f4c95d;--brass-400:#ffd877;--brass-ink:#17130a;--bg:var(--ink-900);--bg-panel:var(--ink-800);--bg-elevated:var(--ink-600);--fg:var(--cream-100);--fg-faint:var(--steel-300);--border:var(--steel-600);--accent:#f4c95d;--accent-hover:#ffd877;--font-sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--radius-md:10px;--radius-xl:14px;--shadow-floating:0 20px 70px rgba(0,0,0,.35);font-family:var(--font-sans)}*{box-sizing:border-box}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.iui-text-highlight{position:fixed;pointer-events:none;background:rgba(244,201,93,.28);border-radius:2px;box-shadow:0 0 0 1px rgba(244,201,93,.45)}.iui-annotation-card{position:fixed;width:min(320px,calc(100vw - 24px));padding:12px;border-radius:var(--radius-xl);background:var(--bg-panel);color:var(--fg);border:1px solid var(--accent);box-shadow:var(--shadow-floating);font:14px/1.4 var(--font-sans)}.iui-heading{font-weight:700;margin-bottom:6px}.iui-annotation-card textarea{width:100%;min-height:86px;resize:vertical;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg);color:var(--fg);padding:9px;font:inherit;font-family:var(--font-sans)}.iui-annotation-card textarea::placeholder{color:var(--fg-faint)}.iui-annotation-card .iui-hint{margin-top:6px;font-size:11px;color:var(--fg-faint)}.iui-annotation-card .iui-hint-alert{color:#ff9d7a;font-weight:700}.iui-annotation-card .iui-row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.iui-annotation-card button{border:0;border-radius:var(--radius-md);padding:8px 10px;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer}.iui-annotation-card button:active{opacity:.85}.iui-annotation-card .iui-send{background:var(--accent);color:var(--brass-ink)}.iui-annotation-card .iui-send:hover{background:var(--accent-hover)}.iui-annotation-card .iui-cancel{background:var(--steel-700);color:var(--fg)}.iui-annotation-card.is-dropping{outline:2px dashed var(--accent);outline-offset:3px}.iui-attachments{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:176px;overflow-y:auto}.iui-attachment-chip{display:flex;align-items:center;gap:8px;padding:6px;border-radius:var(--radius-md);background:var(--bg);border:1px solid var(--border)}.iui-attachment-chip.is-error{border-color:#e0623d}.iui-attachment-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;background:var(--ink-700);flex:0 0 auto}.iui-attachment-thumb-empty{display:inline-block}.iui-attachment-body{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}.iui-attachment-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.iui-attachment-status{font-size:11px;color:var(--fg-faint)}.iui-attachment-status-error{color:#ff9d7a}.iui-attachment-retry{flex:0 0 auto;padding:4px 8px;font-size:11px;font-weight:700;border-radius:8px;background:var(--steel-700);color:var(--fg);cursor:pointer;border:0}.iui-attachment-remove{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0!important;border-radius:50%;background:transparent;color:rgba(255,255,255,.85);cursor:pointer;border:0}.iui-attachment-remove:hover{background:rgba(255,255,255,.14);color:#fff}.iui-attach-row{margin-top:8px}.iui-attach{display:inline-flex;align-items:center;gap:6px;padding:6px 9px!important;background:var(--steel-700)!important;color:var(--fg)!important;font-size:12px!important}.iui-attach:hover{background:var(--steel-600)!important}.iui-reveal-marker{position:fixed;pointer-events:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 4px rgba(244,201,93,.22);animation:iui-reveal-pulse 2.4s var(--ease,ease-out) forwards}@keyframes iui-reveal-pulse{0%{opacity:0}12%{opacity:1}70%{opacity:1}100%{opacity:0}}`;
     shadow.appendChild(style);
     return shadow;
   }
@@ -898,7 +900,7 @@ export function createArtifactSdk(
       activeAttachments = null;
     }
     if (shadow) {
-      for (const el of [...shadow.querySelectorAll(".lavish-annotation-card")]) el.remove();
+      for (const el of [...shadow.querySelectorAll(".iui-annotation-card")]) el.remove();
     }
     clearHighlight(hovered);
     clearHighlight(selected);
@@ -925,7 +927,7 @@ export function createArtifactSdk(
 
     const rect = options.range ? options.range.getBoundingClientRect() : anchor.getBoundingClientRect();
     const card = document.createElement("div");
-    card.className = "lavish-annotation-card";
+    card.className = "iui-annotation-card";
     const nodeLabel = c.tag === "mermaid-node" ? c.target?.label || c.text || "" : "";
     const heading =
       c.tag === "text"
@@ -941,19 +943,19 @@ export function createArtifactSdk(
           : "Tell the agent what to change about this element...";
     const sendNowHint = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? "⌘" : "Ctrl";
     card.innerHTML =
-      '<div class="lavish-heading">' +
+      '<div class="iui-heading">' +
       heading +
       '</div><textarea placeholder="' +
       placeholder +
-      '"></textarea><div class="lavish-attachments" data-attachments hidden></div>' +
-      '<div class="lavish-attach-row"><button class="lavish-attach" type="button">' +
+      '"></textarea><div class="iui-attachments" data-attachments hidden></div>' +
+      '<div class="iui-attach-row"><button class="iui-attach" type="button">' +
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
       "<span>Attach image</span></button>" +
-      '<input class="lavish-attach-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>' +
-      '<div class="lavish-hint">Enter to queue &middot; ' +
+      '<input class="iui-attach-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>' +
+      '<div class="iui-hint">Enter to queue &middot; ' +
       sendNowHint +
       "+Enter to send &middot; paste or drop an image" +
-      '</div><div class="lavish-row"><button class="lavish-cancel" type="button">Cancel</button><button class="lavish-send" type="button">Queue</button></div>';
+      '</div><div class="iui-row"><button class="iui-cancel" type="button">Cancel</button><button class="iui-send" type="button">Queue</button></div>';
     root.appendChild(card);
 
     // Clamp the card fully inside the viewport. Called again whenever its height
@@ -969,12 +971,12 @@ export function createArtifactSdk(
     positionCard();
 
     const textarea = /** @type {HTMLTextAreaElement | null} */ (card.querySelector("textarea"));
-    const cancelButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".lavish-cancel"));
-    const sendButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".lavish-send"));
+    const cancelButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-cancel"));
+    const sendButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-send"));
     const attachmentsList = /** @type {HTMLDivElement | null} */ (card.querySelector("[data-attachments]"));
-    const attachButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".lavish-attach"));
-    const attachInput = /** @type {HTMLInputElement | null} */ (card.querySelector(".lavish-attach-input"));
-    const attachNotice = /** @type {HTMLDivElement | null} */ (card.querySelector(".lavish-hint"));
+    const attachButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-attach"));
+    const attachInput = /** @type {HTMLInputElement | null} */ (card.querySelector(".iui-attach-input"));
+    const attachNotice = /** @type {HTMLDivElement | null} */ (card.querySelector(".iui-hint"));
     if (!textarea || !cancelButton || !sendButton || !attachmentsList || !attachButton || !attachInput) return;
 
     // The card has one notice line, shared by the neutral keyboard hint and by
@@ -987,10 +989,10 @@ export function createArtifactSdk(
       if (!attachNotice) return;
       if (message) {
         attachNotice.textContent = message;
-        attachNotice.classList.add("lavish-hint-alert");
+        attachNotice.classList.add("iui-hint-alert");
       } else {
         attachNotice.innerHTML = defaultHintHtml;
-        attachNotice.classList.remove("lavish-hint-alert");
+        attachNotice.classList.remove("iui-hint-alert");
       }
     };
     const attachments = makeAttachmentsController(attachmentsList, { notify, onLayout: positionCard });
@@ -1096,12 +1098,12 @@ export function createArtifactSdk(
     return (dataTransfer.types || []).includes?.("Files");
   }
 
-  /** @type {Window & { lavish?: unknown }} */ (window).lavish = {
+  /** @type {Window & { __interactiveUi?: unknown }} */ (window).__interactiveUi = {
     queuePrompt,
     sendQueuedPrompts,
     endSession,
     getQueuedPrompts: () => [],
-    setStatus: (message) => postArtifactMessage("lavish:status", { message: String(message) }),
+    setStatus: (message) => postArtifactMessage("iui:status", { message: String(message) }),
     snapshot,
   };
 
@@ -1110,19 +1112,19 @@ export function createArtifactSdk(
     // without the source check the artifact could post to itself and drive the SDK.
     if (event.source !== parent) return;
     const msg = event.data || {};
-    if (msg.type === "lavish:setAnnotationMode") setAnnotationMode(msg.enabled);
-    if (msg.type === "lavish:attachmentResult") {
+    if (msg.type === "iui:setAnnotationMode") setAnnotationMode(msg.enabled);
+    if (msg.type === "iui:attachmentResult") {
       if (!isTrustedAttachmentResult(event, { parentWindow: parent, nonce: ATTACHMENT_NONCE })) return;
       activeAttachments?.handleResult(msg.localId, msg.ok, msg.id, msg.error);
     }
-    if (msg.type === "lavish:requestSnapshot") {
-      postArtifactMessage("lavish:snapshot", { snapshot: snapshot() });
+    if (msg.type === "iui:requestSnapshot") {
+      postArtifactMessage("iui:snapshot", { snapshot: snapshot() });
     }
-    if (msg.type === "lavish:restoreScroll") {
+    if (msg.type === "iui:restoreScroll") {
       window.scrollTo(Number(msg.x) || 0, Number(msg.y) || 0);
     }
-    if (msg.type === "lavish:restoreReviewState") restoreReviewState(msg.state);
-    if (msg.type === "lavish:revealElement") revealElement(msg.selector);
+    if (msg.type === "iui:restoreReviewState") restoreReviewState(msg.state);
+    if (msg.type === "iui:revealElement") revealElement(msg.selector);
   });
 
   // Bring a warning's element into view and flash it. The marker is Lavish UI, so it is excluded
@@ -1132,10 +1134,10 @@ export function createArtifactSdk(
     if (!(target instanceof Element)) return;
     target.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
     const root = ensureShadow();
-    for (const el of [...root.querySelectorAll(".lavish-reveal-marker")]) el.remove();
+    for (const el of [...root.querySelectorAll(".iui-reveal-marker")]) el.remove();
     const rect = target.getBoundingClientRect();
     const marker = document.createElement("div");
-    marker.className = "lavish-reveal-marker";
+    marker.className = "iui-reveal-marker";
     marker.style.left = rect.left + "px";
     marker.style.top = rect.top + "px";
     marker.style.width = Math.max(rect.width, 4) + "px";
@@ -1153,7 +1155,7 @@ export function createArtifactSdk(
     (event) => {
       if (!isModeToggleHotkeyEvent(event)) return;
       event.preventDefault();
-      postArtifactMessage("lavish:toggleAnnotationMode");
+      postArtifactMessage("iui:toggleAnnotationMode");
     },
     true,
   );
@@ -1167,7 +1169,7 @@ export function createArtifactSdk(
       if (scrollFrame) return;
       scrollFrame = window.requestAnimationFrame(() => {
         scrollFrame = 0;
-        postArtifactMessage("lavish:scroll", { x: window.scrollX, y: window.scrollY });
+        postArtifactMessage("iui:scroll", { x: window.scrollX, y: window.scrollY });
       });
     },
     { passive: true },

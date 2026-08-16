@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "lavish-axi",
+  "name": "interactive-ui",
   "version": "0.1.52",
-  "description": "HTML is the new markdown. Lavish is the new editor for your HTML artifacts.",
+  "description": "Annotate the app UI you and your agent are building together, and send feedback straight to the agent.",
   "author": {
     "name": "Kun Chen",
     "url": "https://github.com/kunchenguid"
   },
-  "homepage": "https://github.com/kunchenguid/lavish-axi#readme",
-  "repository": "https://github.com/kunchenguid/lavish-axi",
+  "homepage": "https://github.com/danielgolden/interactive-ui#readme",
+  "repository": "https://github.com/danielgolden/interactive-ui",
   "license": "MIT",
   "keywords": [
     "axi",

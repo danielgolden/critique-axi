@@ -1,11 +1,11 @@
 /* global EventSource, document, location, window */
 
-const sessionDataElement = document.getElementById("lavish-session");
+const sessionDataElement = document.getElementById("iui-session");
 const sessionData = JSON.parse(sessionDataElement?.textContent || "{}");
 const key = String(sessionData.key || "");
 const filePath = String(sessionData.file || "");
-const queueStorageKey = "lavish-axi:queued:" + key;
-const internalQueueKeyField = "_lavishQueueKey";
+const queueStorageKey = "interactive-ui:queued:" + key;
+const internalQueueKeyField = "_iuiQueueKey";
 const initialChat = Array.isArray(sessionData.initialChat) ? sessionData.initialChat : [];
 const MODE_TOGGLE_HOTKEY_KEY = String(sessionData.modeToggleHotkeyKey || "").toLowerCase();
 const attachmentMaxBytes = Number(sessionData.attachmentMaxBytes) || 0;
@@ -252,7 +252,7 @@ const PILL_THUMBNAIL_LIMIT = 4;
 // Thumbnails for a queued prompt's images, served straight from the same-origin
 // attachment endpoint (the ids are already server-vetted at upload time). The pill
 // has room for only a few, but the per-prompt cap is configurable
-// (LAVISH_AXI_MAX_ATTACHMENTS_PER_PROMPT), so a prompt can legitimately carry more
+// (INTERACTIVE_UI_MAX_ATTACHMENTS_PER_PROMPT), so a prompt can legitimately carry more
 // than fit: the remainder collapses into a +N badge rather than being dropped from
 // the preview, which would make the queue look like it lost the extra images (W-A).
 function pillAttachmentsHtml(prompt) {
@@ -463,7 +463,7 @@ function postToFrame(message) {
 
 function requestSnapshot(action) {
   snapshotRequests.push(action);
-  postToFrame({ type: "lavish:requestSnapshot" });
+  postToFrame({ type: "iui:requestSnapshot" });
 }
 
 function sendQueued(endAfter) {
@@ -620,7 +620,7 @@ function markSessionEnded() {
   updateSendState();
   if (presenceBanner) presenceBanner.hidden = true;
   if (handoffBanner) handoffBanner.hidden = true;
-  postToFrame({ type: "lavish:setAnnotationMode", enabled: false });
+  postToFrame({ type: "iui:setAnnotationMode", enabled: false });
   endedOverlay.hidden = false;
 }
 
@@ -649,7 +649,7 @@ async function replaceArtifactFrame() {
     return true;
   }
   const requestSequence = ++artifactLoadRequestSequence;
-  const requestId = `lavish-load-${Date.now().toString(36)}-${requestSequence}-${Math.random().toString(36).slice(2)}`;
+  const requestId = `iui-load-${Date.now().toString(36)}-${requestSequence}-${Math.random().toString(36).slice(2)}`;
   const previousToken = artifactLoadToken;
   const preservePreviousLoad = () => {
     if (
@@ -784,10 +784,10 @@ window.addEventListener("message", (event) => {
   artifactSpokeToken = messageToken;
   clearTimeout(artifactSilenceTimer);
   // The artifact spoke, so it rendered and ran its SDK - there is nothing fatal to probe for.
-  if (msg.type === "lavish:queuePrompt") {
+  if (msg.type === "iui:queuePrompt") {
     enqueuePrompt(msg.prompt);
   }
-  if (msg.type === "lavish:snapshot") {
+  if (msg.type === "iui:snapshot") {
     const snapshotAction = snapshotRequests.shift() || "submit";
     if (snapshotAction === "copy") {
       copyText(msg.snapshot || "");
@@ -796,25 +796,25 @@ window.addEventListener("message", (event) => {
       submitQueued();
     }
   }
-  if (msg.type === "lavish:scroll") {
+  if (msg.type === "iui:scroll") {
     lastScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0 };
   }
-  if (msg.type === "lavish:reviewState") {
+  if (msg.type === "iui:reviewState") {
     lastReviewState = msg.state && typeof msg.state === "object" ? msg.state : null;
   }
-  if (msg.type === "lavish:artifactAssetFailure") {
+  if (msg.type === "iui:artifactAssetFailure") {
     reportArtifactFailures(
       [{ kind: "artifact-asset-unavailable", detail: String(msg.detail || "a local artifact asset failed to load") }],
       messageToken,
     ).catch(() => {});
   }
-  if (msg.type === "lavish:uploadAttachment") uploadAttachment(msg);
+  if (msg.type === "iui:uploadAttachment") uploadAttachment(msg);
   // There is deliberately no attachment-delete message. See removeAttachment's
   // removal note below: the iframe cannot be trusted to decide a delete, and the
   // chrome cannot see every live reference, so reclamation is the sweeper's job.
-  if (msg.type === "lavish:sendQueuedPrompts") sendQueued();
-  if (msg.type === "lavish:endSession") endSession();
-  if (msg.type === "lavish:toggleAnnotationMode") toggleAnnotationMode();
+  if (msg.type === "iui:sendQueuedPrompts") sendQueued();
+  if (msg.type === "iui:endSession") endSession();
+  if (msg.type === "iui:toggleAnnotationMode") toggleAnnotationMode();
 });
 
 // The sandboxed artifact iframe can't reach the loopback server (opaque origin),
@@ -841,7 +841,7 @@ async function uploadAttachment(message) {
   }
   if (!Number.isFinite(size) || size < 0) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -855,7 +855,7 @@ async function uploadAttachment(message) {
   // reaches its error+retry state. The server still enforces the cap authoritatively.
   if (attachmentMaxBytes > 0 && size > attachmentMaxBytes) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -868,7 +868,7 @@ async function uploadAttachment(message) {
   while (uploadTimestamps.length && now - uploadTimestamps[0] > UPLOAD_RATE_WINDOW_MS) uploadTimestamps.shift();
   if (uploadTimestamps.length >= UPLOAD_RATE_MAX) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -878,7 +878,7 @@ async function uploadAttachment(message) {
   }
   if (uploadedBytesTotal + size > UPLOAD_SESSION_BYTE_QUOTA) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -891,7 +891,7 @@ async function uploadAttachment(message) {
   // upload (below) frees a slot for the next.
   if (uploadsInFlight >= UPLOAD_MAX_IN_FLIGHT) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -911,7 +911,7 @@ async function uploadAttachment(message) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Upload failed");
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: true,
@@ -919,7 +919,7 @@ async function uploadAttachment(message) {
     });
   } catch (error) {
     postToFrame({
-      type: "lavish:attachmentResult",
+      type: "iui:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -947,7 +947,7 @@ function toggleAnnotationMode() {
   if (ended) return;
   annotation = !annotation;
   annotationSwitch.setAttribute("aria-pressed", String(annotation));
-  postToFrame({ type: "lavish:setAnnotationMode", enabled: annotation });
+  postToFrame({ type: "iui:setAnnotationMode", enabled: annotation });
 }
 
 annotationSwitch.onclick = toggleAnnotationMode;
@@ -994,10 +994,10 @@ document.addEventListener(
 );
 frame.addEventListener("load", () => {
   if (artifactSpokeToken !== artifactLoadToken) armArtifactAvailabilityProbe(artifactLoadToken);
-  postToFrame({ type: "lavish:setAnnotationMode", enabled: annotation && !ended });
+  postToFrame({ type: "iui:setAnnotationMode", enabled: annotation && !ended });
   // Replay the pre-reload scroll position so hot reloads don't jump the artifact to the top.
-  postToFrame({ type: "lavish:restoreScroll", x: lastScroll.x, y: lastScroll.y });
-  if (lastReviewState) postToFrame({ type: "lavish:restoreReviewState", state: lastReviewState });
+  postToFrame({ type: "iui:restoreScroll", x: lastScroll.x, y: lastScroll.y });
+  if (lastReviewState) postToFrame({ type: "iui:restoreReviewState", state: lastReviewState });
 });
 
 const events = new EventSource("/events/" + key);

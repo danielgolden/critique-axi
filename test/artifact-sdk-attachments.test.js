@@ -22,8 +22,8 @@ test("the SDK bundle uploads captured images through the chrome", () => {
   // before the upload handler runs - so a raw parent.postMessage here (which this
   // regression once shipped as) silently kills every real upload while mocked
   // harnesses stay green.
-  assert.match(sdk, /postArtifactMessage\("lavish:uploadAttachment", \{/);
-  assert.doesNotMatch(sdk, /parent\.postMessage\(\s*\{\s*type: "lavish:uploadAttachment"/);
+  assert.match(sdk, /postArtifactMessage\("iui:uploadAttachment", \{/);
+  assert.doesNotMatch(sdk, /parent\.postMessage\(\s*\{\s*type: "iui:uploadAttachment"/);
   assert.match(sdk, /localId: item\.localId/);
   assert.match(sdk, /item\.file\s*\n?\s*\.arrayBuffer\(\)/);
 });
@@ -39,7 +39,7 @@ test("the SDK bundle scopes every upload and result to this document (E1)", () =
 });
 
 test("the SDK bundle applies upload results and offers a retry", () => {
-  assert.match(sdk, /lavish:attachmentResult/);
+  assert.match(sdk, /iui:attachmentResult/);
   assert.match(sdk, /activeAttachments\?\.handleResult\(msg\.localId, msg\.ok, msg\.id, msg\.error\)/);
   assert.match(sdk, /data-attachment-retry/);
 });
@@ -56,8 +56,8 @@ test("the SDK bundle only accepts PNG, JPEG, and WebP images", () => {
 });
 
 test("the SDK bundle renders chips with a thumbnail, name, and status", () => {
-  assert.match(sdk, /lavish-attachment-thumb/);
-  assert.match(sdk, /lavish-attachment-name/);
+  assert.match(sdk, /iui-attachment-thumb/);
+  assert.match(sdk, /iui-attachment-name/);
   assert.match(sdk, /Uploading…/);
   assert.match(sdk, /revokeObjectURL/);
 });
@@ -75,7 +75,7 @@ test("the SDK bundle intercepts every drop so a non-image can't navigate the fra
 
 test("the SDK bundle renders a visible, titled remove control on each chip", () => {
   assert.match(sdk, /aria-label="Remove image" title="Remove"/);
-  assert.match(sdk, /lavish-attachment-remove/);
+  assert.match(sdk, /iui-attachment-remove/);
 });
 
 test("the SDK bundle gates queuing until in-flight uploads settle (R2.4)", () => {
@@ -91,11 +91,11 @@ test("the SDK bundle gates queuing until in-flight uploads settle (R2.4)", () =>
 test("the count-cap notice reads as an error, not as the passive keyboard hint", () => {
   // The cap notice replaces the card's gray hint line, so without its own error
   // styling it reads as passive help text and a rejected drop goes unnoticed.
-  assert.match(sdk, /lavish-hint-alert/);
-  assert.match(sdk, /\.lavish-hint-alert\{[^}]*color:#ff9d7a/);
-  assert.match(sdk, /attachNotice\.classList\.add\("lavish-hint-alert"\)/);
+  assert.match(sdk, /iui-hint-alert/);
+  assert.match(sdk, /\.iui-hint-alert\{[^}]*color:#ff9d7a/);
+  assert.match(sdk, /attachNotice\.classList\.add\("iui-hint-alert"\)/);
   // Clearing the notice restores the neutral hint instead of leaving stale red text.
-  assert.match(sdk, /attachNotice\.classList\.remove\("lavish-hint-alert"\)/);
+  assert.match(sdk, /attachNotice\.classList\.remove\("iui-hint-alert"\)/);
 });
 
 test("the count-cap notice persists until attachment capacity is created", () => {
@@ -112,7 +112,7 @@ test("the count-cap notice persists until attachment capacity is created", () =>
   assert.equal(deriveAttachmentNoticeState({ ...state, itemCount: 3 }), "");
 
   assert.match(sdk, /notify\(\s*deriveAttachmentNoticeState\(/);
-  assert.match(sdk, /attachNotice\.classList\.add\("lavish-hint-alert"\)/);
+  assert.match(sdk, /attachNotice\.classList\.add\("iui-hint-alert"\)/);
   assert.match(sdk, /if \(items\.length < ATTACHMENT_MAX_COUNT\) capRejected = false/);
   assert.match(sdk, /if \(!hasPending\(\) && !hasErrors\(\)\) queueBlocked = false/);
 });

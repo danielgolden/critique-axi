@@ -5,7 +5,7 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "lavish-axi",
+      "package-name": "interactive-ui",
       "extra-files": [
         {
           "type": "json",
