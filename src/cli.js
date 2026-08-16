@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { access } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,15 +18,16 @@ import {
   writeTextFileAtomically,
 } from "./plugin.js";
 import { serve } from "./server.js";
-import { canonicalFile, sessionKey, SessionStore } from "./session-store.js";
+import { sessionKey, SessionStore } from "./session-store.js";
+import { canonicalTarget } from "./target-url.js";
 
 const COMMANDS = new Set(["open", "poll", "end", "stop", "server", "setup"]);
 // SDK-reserved built-ins (e.g. `update`) must reach runAxiCli untouched; otherwise
 // the bare-arg normalization below would rewrite them into the hidden `open` command.
 const RESERVED = new Set(RESERVED_COMMANDS);
 const DESCRIPTION =
-  "Lavish Editor helps agents turn rich HTML artifacts into collaborative human review surfaces. Whenever you are about to give user a complex response that will be easier to understand via a rich / interactive page, consider using Lavish Editor. " +
-  "First generate an interactive HTML artifact according to user request, then run `interactive-ui <html-file>` so the user can visually review it, annotate elements or selected text, queue prompts, and send feedback back through `interactive-ui poll`.";
+  "interactive-ui lets the user annotate and give feedback on the UI of the app you're building together, right in the browser, and ships that feedback back to you. " +
+  "Point it at your running dev server with `interactive-ui <url>` (e.g. `interactive-ui http://localhost:3000`) so the user can click elements or select text, queue prompts, and send feedback back through `interactive-ui poll`.";
 export const POLL_WAKE_PATH_RULES = Object.freeze([
   "Keep the poll in the foreground by default and let it return the feedback directly to the agent.",
   "A background poll is allowed only through a harness-native tracked background-job facility whose completion result is guaranteed to resume or notify the same agent.",
@@ -119,9 +119,17 @@ export function normalizeArgv(argv) {
     return argv;
   }
   if (first.startsWith("-")) {
-    return argv.some((arg) => isHtmlPath(arg)) ? ["open", ...argv] : argv;
+    return argv.some((arg) => looksLikeTarget(arg)) ? ["open", ...argv] : argv;
   }
   return ["open", ...argv];
+}
+
+// Loose pre-check for the bare-arg rewrite above: cheap enough to run over every flag-shaped
+// token without needing full URL parsing, and only has to distinguish "the user meant to pass a
+// dev-server URL" from "the user meant some other flag value". `canonicalTarget` is the real,
+// strict validator used once the command is actually being run.
+function looksLikeTarget(arg) {
+  return /^https?:\/\//i.test(arg) || /^(:\d+|[a-z0-9.-]+:\d+)(\/.*)?$/i.test(arg);
 }
 
 export function createHomeOutput({ bin, sessions, includeSessions = true, agent = "generic" }) {
@@ -131,53 +139,52 @@ export function createHomeOutput({ bin, sessions, includeSessions = true, agent 
     ...(includeSessions
       ? {
           sessions: sessions.map((session) => ({
-            file: session.file,
-            status: session.status,
             url: session.url,
+            status: session.status,
             pending_prompts: session.pending_prompts || 0,
           })),
         }
       : {}),
     help: [
-      "Run `interactive-ui <html-file>` to open or resume a Lavish Editor session. If the user explicitly ended the session from the browser, this refuses to reopen it and explains why instead of reopening uninvited - pass `--reopen` only when the user asks for further review or something important needs their visual attention",
-      `Run \`interactive-ui poll <html-file>\` to wait for user feedback. It long-polls and stays silent until the user sends feedback or ends the session, so leave it running - never kill it. The only exception is a fatal artifact_failures response, which means the review surface itself could not be used. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}`,
-      "Run `interactive-ui end <html-file>` to end a session as the agent - ending it this way still allows a plain reopen later. When the user ends it from the browser instead, a later `interactive-ui <html-file>` refuses to reopen it without `--reopen`",
+      "Run `interactive-ui <url>` (e.g. `interactive-ui http://localhost:3000`) to open or resume a review session on a running dev server. If the user explicitly ended the session from the browser, this refuses to reopen it and explains why instead of reopening uninvited - pass `--reopen` only when the user asks for further review or something important needs their visual attention",
+      `Run \`interactive-ui poll <url>\` to wait for user feedback. It long-polls and stays silent until the user sends feedback or ends the session, so leave it running - never kill it. The only exception is a fatal artifact_failures response, which means the review surface itself could not be used. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}`,
+      "Run `interactive-ui end <url>` to end a session as the agent - ending it this way still allows a plain reopen later. When the user ends it from the browser instead, a later `interactive-ui <url>` refuses to reopen it without `--reopen`",
       "Run `interactive-ui stop` to shut down the background server (it also self-stops when idle or after the last session ends with nothing connected)",
-      "Use interactive-ui when the user wants to visually review, annotate, or give feedback on an HTML page or artifact through a browser-based feedback loop",
+      "Use interactive-ui when the user wants to visually review, annotate, or give feedback on the UI of an app running on a local dev server, through a browser-based feedback loop",
     ],
   };
 }
 
-export function createOpenOutput({ file, url, status, agent = "generic" }) {
+export function createOpenOutput({ url, sessionUrl, status, agent = "generic" }) {
   return {
-    session: { file, url, status },
-    next_step: `Do not respond to the user just yet. Now you must run \`interactive-ui poll ${file}\`. This command long-polls until the user sends feedback or ends the session, and it stays silent the whole time - that is normal, never kill it. Do not pass --timeout-ms during normal agent use. ${pollExecutionGuidance({ agent })} After applying feedback, run \`interactive-ui poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms to show your response in Lavish Editor and wait for more feedback. If the user ends the session, stop polling and do not reopen it by re-running \`interactive-ui ${file}\` unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${file} --reopen\`.`,
+    session: { url, session_url: sessionUrl, status },
+    next_step: `Do not respond to the user just yet. Now you must run \`interactive-ui poll ${url}\`. This command long-polls until the user sends feedback or ends the session, and it stays silent the whole time - that is normal, never kill it. Do not pass --timeout-ms during normal agent use. ${pollExecutionGuidance({ agent })} After applying feedback, run \`interactive-ui poll ${url} --agent-reply "<message for the user>"\` without --timeout-ms to show your response and wait for more feedback. If the user ends the session, stop polling and do not reopen it by re-running \`interactive-ui ${url}\` unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${url} --reopen\`.`,
   };
 }
 
-// Shown when a plain `interactive-ui <file>` targets a session the user explicitly ended from the
+// Shown when a plain `interactive-ui <url>` targets a session the user explicitly ended from the
 // browser. Reviving it silently would reopen a browser window the human deliberately closed, so
 // this refuses and requires the explicit --reopen opt-in instead of erroring - the session
 // staying closed is the correct, idempotent outcome unless the agent has a real reason to reopen.
-export function createUserEndedOpenOutput({ file, url }) {
+export function createUserEndedOpenOutput({ url, sessionUrl }) {
   return {
-    session: { file, url, status: "user-ended" },
-    next_step: `The user explicitly ended this Lavish Editor session from the browser, so \`interactive-ui ${file}\` did not reopen it. Do not reopen unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${file} --reopen\`.`,
+    session: { url, session_url: sessionUrl, status: "user-ended" },
+    next_step: `The user explicitly ended this session from the browser, so \`interactive-ui ${url}\` did not reopen it. Do not reopen unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${url} --reopen\`.`,
   };
 }
 
 async function openCommand(args) {
-  const file = firstPositionalArg(args);
-  if (!file) {
-    throw new AxiError("HTML file path is required", "VALIDATION_ERROR", ["Run `interactive-ui <html-file>`"]);
+  const rawUrl = firstPositionalArg(args);
+  if (!rawUrl) {
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui <url>`"]);
   }
-  await assertHtmlFile(file);
-  const absolute = await canonicalFile(file);
+  const { origin, entryPath } = canonicalTarget(rawUrl);
+  const target = `${origin}${entryPath === "/" ? "" : entryPath}`;
   const reopen = args.includes("--reopen");
   const baseUrl = await ensureServer({ forceRestart: shouldForceRestartForLocalBuild(process.argv[1] || "") });
-  const response = await postJson(`${baseUrl}/api/sessions`, { file: absolute, reopen });
+  const response = await postJson(`${baseUrl}/api/sessions`, { url: target, reopen });
   if (response.status === "user-ended") {
-    return createUserEndedOpenOutput({ file: absolute, url: response.url });
+    return createUserEndedOpenOutput({ url: origin, sessionUrl: response.url });
   }
   if (shouldOpenBrowser(args, process.env)) {
     try {
@@ -188,8 +195,8 @@ async function openCommand(args) {
     }
   }
   return createOpenOutput({
-    file: absolute,
-    url: response.url,
+    url: origin,
+    sessionUrl: response.url,
     status: response.status || "opened",
     agent: detectInvokingAgent(process.env),
   });
@@ -200,15 +207,15 @@ export function shouldOpenBrowser(args, env) {
 }
 
 async function pollCommand(args) {
-  const file = firstPositionalArg(args, ["--agent-reply", "--timeout-ms"]);
-  if (!file) {
-    throw new AxiError("HTML file path is required", "VALIDATION_ERROR", ["Run `interactive-ui poll <html-file>`"]);
+  const rawUrl = firstPositionalArg(args, ["--agent-reply", "--timeout-ms"]);
+  if (!rawUrl) {
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui poll <url>`"]);
   }
-  const absolute = await canonicalFile(file);
+  const { origin } = canonicalTarget(rawUrl);
   const baseUrl = await ensureServer();
   const agentReply = flagValue(args, "--agent-reply");
   if (agentReply) {
-    await postJson(`${baseUrl}/api/${sessionKey(absolute)}/agent-reply`, { text: agentReply });
+    await postJson(`${baseUrl}/api/${sessionKey(origin)}/agent-reply`, { text: agentReply });
   }
   const timeoutMs = flagValue(args, "--timeout-ms");
   const timeoutQuery = timeoutMs ? `&timeoutMs=${encodeURIComponent(timeoutMs)}` : "";
@@ -219,7 +226,7 @@ async function pollCommand(args) {
   // ticks - one line per minute, unbounded - are gated on an interactive stderr so piped,
   // merged agent captures do not accumulate them.
   const onPollSignal = (signal) => {
-    process.stderr.write(`\n${pollInterruptedText(absolute)}\n`);
+    process.stderr.write(`\n${pollInterruptedText(origin)}\n`);
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
   if (!timeoutMs) {
@@ -232,15 +239,15 @@ async function pollCommand(args) {
   const waitReporter = timeoutMs
     ? null
     : startPollWaitReporter({
-        file: absolute,
+        file: origin,
         narrateTicks: shouldNarratePollWaitTicks({ isTTY: process.stderr.isTTY }),
       });
   try {
-    const response = await fetchJson(`${baseUrl}/api/poll?file=${encodeURIComponent(absolute)}${timeoutQuery}`, {
+    const response = await fetchJson(`${baseUrl}/api/poll?url=${encodeURIComponent(origin)}${timeoutQuery}`, {
       retries: 3,
       retryDelayMs: 500,
     });
-    return createPollOutput({ file: absolute, response, agent: detectInvokingAgent(process.env) });
+    return createPollOutput({ file: origin, response, agent: detectInvokingAgent(process.env) });
   } finally {
     waitReporter?.stop();
     if (!timeoutMs) {
@@ -299,9 +306,7 @@ export function startPollWaitReporter({
  */
 export function createPollOutput({ file, response, agent = "generic" }) {
   if (response.status === "missing") {
-    throw new AxiError("No active Lavish Editor session for this file", "NOT_FOUND", [
-      `Run \`interactive-ui ${file}\` first`,
-    ]);
+    throw new AxiError("No active review session for this URL", "NOT_FOUND", [`Run \`interactive-ui ${file}\` first`]);
   }
   if (response.status === "feedback") {
     const artifactFailures = Array.isArray(response.artifact_failures) ? response.artifact_failures : [];
@@ -340,8 +345,8 @@ function createFeedbackNextStep(file, artifactFailures, sessionEnded, endedBy, p
     const failureNote =
       count > 0
         ? endedBy === "user"
-          ? `${count} fatal artifact failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Repair ${file}, then open it directly and confirm it renders without reopening this ended Lavish session. `
-          : `${count} fatal artifact failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Repair ${file}, then run \`interactive-ui ${file}\` to open a fresh session. `
+          ? `${count} fatal failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Make sure the dev server at ${file} is running and reachable, then confirm it renders without reopening this ended session. `
+          : `${count} fatal failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Make sure the dev server at ${file} is running and reachable, then run \`interactive-ui ${file}\` to open a fresh session. `
         : "";
     if (endedBy === "user") {
       const reopenNote =
@@ -350,16 +355,18 @@ function createFeedbackNextStep(file, artifactFailures, sessionEnded, endedBy, p
           : ` Only run \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
       return `${failureNote}${attachmentNote}This was the last feedback before the user ended the session. Stop polling ${file} and do not reopen it - deliver any remaining updates directly in this conversation instead.${reopenNote}`;
     }
-    return `${failureNote}${attachmentNote}This was the last feedback before the Lavish Editor session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
+    return `${failureNote}${attachmentNote}This was the last feedback before the session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
   }
   const prefix =
-    count > 0 ? artifactFailuresPrefix(file, artifactFailures) : `Apply the requested changes to ${file}. `;
+    count > 0
+      ? artifactFailuresPrefix(file, artifactFailures)
+      : `Apply the requested changes to the app's source - edit whatever file renders the annotated element. Never edit the served HTML directly; there is no file to edit here, only the running app. Your dev server's own hot-reload will update the review view automatically once you save. `;
   return `${prefix}${attachmentNote}Do not respond to the user just yet. Now you must run \`interactive-ui poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms unless the user ended the session. The poll waits silently until the user sends more feedback or ends the session - never kill it. ${pollExecutionGuidance({ agent })}`;
 }
 
 // The narrow fatal path. Ordinary layout findings never reach the poll: they wait in the user's
-// Layout issues inbox. Only failures that make the review itself unusable - the artifact document
-// not being servable, or one of its own local assets failing to load - arrive without user action.
+// Layout issues inbox. Only failures that make the review itself unusable - the dev server not
+// being reachable, or one of its own subresources failing to load - arrive without user action.
 function artifactFailuresPrefix(file, artifactFailures) {
   const count = artifactFailures.length;
   const plural = count === 1 ? "" : "s";
@@ -367,25 +374,25 @@ function artifactFailuresPrefix(file, artifactFailures) {
     .map((failure) => `${failure.kind}: ${failure.detail}`)
     .slice(0, 5)
     .join("; ");
-  return `${count} fatal artifact failure${plural} detected - the review surface could not be used (${details}). Repair ${file} so it renders with all of its local assets, then re-check in the browser. Lavish live-reloads the artifact automatically after you save, so you do not need to re-run \`interactive-ui ${file}\` for this. `;
+  return `${count} fatal failure${plural} detected - the review surface could not be used (${details}). Make sure the dev server at ${file} is running and reachable, then re-check in the browser - interactive-ui reconnects automatically once it responds, so you do not need to re-run \`interactive-ui ${file}\` for this. `;
 }
 
 function createEndedNextStep(file, endedBy) {
   if (endedBy === "user") {
-    return `The user ended this Lavish Editor session. Stop polling ${file} - do not run \`interactive-ui ${file}\` to reopen it. Deliver any remaining updates directly in this conversation instead. Only reopen with \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
+    return `The user ended this session. Stop polling ${file} - do not run \`interactive-ui ${file}\` to reopen it. Deliver any remaining updates directly in this conversation instead. Only reopen with \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
   }
-  return `This Lavish Editor session for ${file} has ended. Stop polling. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
+  return `The review session for ${file} has ended. Stop polling. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
 }
 
 async function endCommand(args) {
-  const file = firstPositionalArg(args);
-  if (!file) {
-    throw new AxiError("HTML file path is required", "VALIDATION_ERROR", ["Run `interactive-ui end <html-file>`"]);
+  const rawUrl = firstPositionalArg(args);
+  if (!rawUrl) {
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui end <url>`"]);
   }
-  const absolute = await canonicalFile(file);
+  const { origin } = canonicalTarget(rawUrl);
   const baseUrl = await ensureServer();
-  const response = await postJson(`${baseUrl}/api/end`, { file: absolute });
-  return { session: { file: absolute, status: response.status || "ended" } };
+  const response = await postJson(`${baseUrl}/api/end`, { url: origin });
+  return { session: { url: origin, status: response.status || "ended" } };
 }
 
 // Explicitly shut down the running Lavish Editor server. Unlike `end` (which closes a single
@@ -798,23 +805,6 @@ async function visibleSessions() {
   return (await store.listSessions()).filter((session) => session.status !== "ended");
 }
 
-async function assertHtmlFile(file) {
-  if (!isHtmlPath(file)) {
-    throw new AxiError("Lavish Editor expects an HTML file", "VALIDATION_ERROR", ["Run `interactive-ui <html-file>`"]);
-  }
-  try {
-    await access(file);
-  } catch {
-    throw new AxiError(`File not found: ${file}`, "NOT_FOUND", [
-      "Create the HTML artifact first, then run `interactive-ui <html-file>`",
-    ]);
-  }
-}
-
-function isHtmlPath(file) {
-  return file.toLowerCase().endsWith(".html") || file.toLowerCase().endsWith(".htm");
-}
-
 async function ensureServer({ forceRestart = false } = {}) {
   const port = defaultPort();
   const baseUrl = `http://${hostForUrl(clientHost())}:${port}`;
@@ -1042,16 +1032,16 @@ async function postJson(url, body) {
 }
 
 function serverConnectionError() {
-  return new AxiError("Lavish Editor server connection failed", "SERVER_ERROR", [
+  return new AxiError("interactive-ui server connection failed", "SERVER_ERROR", [
     "Run `interactive-ui server --verbose` or inspect `~/.interactive-ui/server.log` (`INTERACTIVE_UI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
-    "Re-run the last `interactive-ui poll <html-file>` command after the server is healthy",
+    "Re-run the last `interactive-ui poll <url>` command after the server is healthy",
   ]);
 }
 
 function pollResponseInterruptedError() {
-  return new AxiError("Lavish Editor poll response was interrupted", "SERVER_ERROR", [
+  return new AxiError("interactive-ui poll response was interrupted", "SERVER_ERROR", [
     "Run `interactive-ui server --verbose` or inspect `~/.interactive-ui/server.log` (`INTERACTIVE_UI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
-    "Re-run the last `interactive-ui poll <html-file>` command after the server is healthy",
+    "Re-run the last `interactive-ui poll <url>` command after the server is healthy",
   ]);
 }
 
@@ -1102,16 +1092,16 @@ export function getCommandHelp(command, { agent = "generic" } = {}) {
 }
 
 function createTopLevelHelp({ agent = "generic" } = {}) {
-  return `interactive-ui - Lavish Editor AXI\n\nUsage:\n  interactive-ui\n  interactive-ui <html-file> [--no-open] [--reopen]\n  interactive-ui poll <html-file> [--agent-reply "..."]\n  interactive-ui end <html-file>\n  interactive-ui stop\n  interactive-ui setup hooks\n  interactive-ui setup plugin\n\nNote: poll long-polls indefinitely by default until the user sends feedback or ends the session, staying silent while it waits - never kill it. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}\n\n`;
+  return `interactive-ui - annotate and give feedback on a running app's UI\n\nUsage:\n  interactive-ui\n  interactive-ui <url> [--no-open] [--reopen]\n  interactive-ui poll <url> [--agent-reply "..."]\n  interactive-ui end <url>\n  interactive-ui stop\n  interactive-ui setup hooks\n  interactive-ui setup plugin\n\nNote: poll long-polls indefinitely by default until the user sends feedback or ends the session, staying silent while it waits - never kill it. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}\n\n`;
 }
 
 function createCommandHelp({ agent = "generic" } = {}) {
   return {
-    open: `Usage: interactive-ui <html-file> [--no-open] [--reopen]\n\nOpen or resume a Lavish Editor review session for an HTML artifact. Use --no-open when you need to ensure the server/session exists without opening another browser window. If the user explicitly ended the session from the browser, this refuses to reopen it and returns guidance instead - pass --reopen to force it open when the user asks for further review or something important needs their visual attention. Sessions ended by the agent (\`interactive-ui end\`) reopen normally without the flag.\n`,
-    poll: `Usage: interactive-ui poll <html-file> [--agent-reply "..."]\n\nThis command long-polls indefinitely for queued user prompts. It stays silent while it waits - that is normal, never kill it. The only response that arrives without user action is artifact_failures - a fatal failure that made the review surface itself unusable. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} Use --agent-reply after applying prior feedback to display your response in Lavish Editor before waiting again. ${POLL_SEND_AND_END_RULE}\n`,
-    end: `Usage: interactive-ui end <html-file>\n\nEnd a Lavish Editor session as the agent. A session ended this way still reopens normally on the next \`interactive-ui <html-file>\`, unlike a user ending it from the browser, which requires --reopen.\n`,
-    stop: `Usage: interactive-ui stop [--port <port>]\n\nShut down the background Lavish Editor server. The server also stops itself when no browser or poll has been connected for a while (INTERACTIVE_UI_IDLE_TIMEOUT_MS, default 30m) and immediately when the last session ends with nothing connected.\n`,
+    open: `Usage: interactive-ui <url> [--no-open] [--reopen]\n\nOpen or resume a review session on a running dev server. Use --no-open when you need to ensure the server/session exists without opening another browser window. If the user explicitly ended the session from the browser, this refuses to reopen it and returns guidance instead - pass --reopen to force it open when the user asks for further review or something important needs their visual attention. Sessions ended by the agent (\`interactive-ui end\`) reopen normally without the flag.\n`,
+    poll: `Usage: interactive-ui poll <url> [--agent-reply "..."]\n\nThis command long-polls indefinitely for queued user prompts. It stays silent while it waits - that is normal, never kill it. The only response that arrives without user action is artifact_failures - a fatal failure that made the review surface itself unusable. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} Use --agent-reply after applying prior feedback to display your response before waiting again. ${POLL_SEND_AND_END_RULE}\n`,
+    end: `Usage: interactive-ui end <url>\n\nEnd a session as the agent. A session ended this way still reopens normally on the next \`interactive-ui <url>\`, unlike a user ending it from the browser, which requires --reopen.\n`,
+    stop: `Usage: interactive-ui stop [--port <port>]\n\nShut down the background interactive-ui server. The server also stops itself when no browser or poll has been connected for a while (INTERACTIVE_UI_IDLE_TIMEOUT_MS, default 30m) and immediately when the last session ends with nothing connected.\n`,
     setup: `Usage: interactive-ui setup hooks\n       interactive-ui setup plugin\n\nhooks: install or repair agent SessionStart hooks for interactive-ui ambient context in Claude Code, Codex, OpenCode, and GitHub Copilot CLI. Restart your agent session afterward to receive the context. This is the primary integration - it carries live session state.\n\nplugin: register the installed interactive-ui package as an Agent Plugin (agent-plugins.org) in VS Code, Cursor, and GitHub Copilot CLI. The installed package directory is itself the plugin root, so nothing is downloaded and no marketplace is involved. Reload each client afterward. Codex users should use \`setup hooks\` instead.\n\nBoth actions are explicit opt-in, idempotent, and repair a stale path after a reinstall.\n`,
-    server: `Usage: interactive-ui server [--port 4387] [--verbose]\n\nRun the local Lavish Editor server. Pass --verbose (or set INTERACTIVE_UI_DEBUG=1) to log session and watcher events to stderr. Detached server output is appended to ~/.interactive-ui/server.log, or INTERACTIVE_UI_STATE_DIR/server.log when set, for startup and crash diagnostics.\n\nINTERACTIVE_UI_HOST sets the bind address (default 127.0.0.1; a wildcard 0.0.0.0 or :: binds every interface). Binding beyond loopback exposes an unauthenticated server that can read and serve arbitrary local files to anything that can reach it, so only do so on a trusted network. INTERACTIVE_UI_LINK_HOST sets the hostname written into generated session links (default: the bind address, or loopback when bound to a wildcard). See README's Allowed hosts section for Host allowlisting and INTERACTIVE_UI_ALLOWED_HOSTS. INTERACTIVE_UI_NO_OPEN=1 (or --no-open) suppresses the local browser launch.\n`,
+    server: `Usage: interactive-ui server [--port 4388] [--verbose]\n\nRun the local interactive-ui server. Pass --verbose (or set INTERACTIVE_UI_DEBUG=1) to log session and proxy events to stderr. Detached server output is appended to ~/.interactive-ui/server.log, or INTERACTIVE_UI_STATE_DIR/server.log when set, for startup and crash diagnostics.\n\nINTERACTIVE_UI_HOST sets the bind address (default 127.0.0.1; a wildcard 0.0.0.0 or :: binds every interface). Binding beyond loopback exposes an unauthenticated server that can proxy your dev server's traffic to anything that can reach it, so only do so on a trusted network. INTERACTIVE_UI_LINK_HOST sets the hostname written into generated session links (default: the bind address, or loopback when bound to a wildcard). See README's Allowed hosts section for Host allowlisting and INTERACTIVE_UI_ALLOWED_HOSTS. INTERACTIVE_UI_NO_OPEN=1 (or --no-open) suppresses the local browser launch.\n`,
   };
 }

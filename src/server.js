@@ -1,10 +1,8 @@
 import { EventEmitter } from "node:events";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
-import { homedir } from "node:os";
 import path from "node:path";
 
-import chokidar from "chokidar";
 import express from "express";
 
 import {
@@ -19,9 +17,11 @@ import {
   partitionDroppedFiles,
   MODE_TOGGLE_HOTKEY_KEY,
 } from "./artifact-sdk.js";
-import { injectLavishSdk } from "./html-transform.js";
+import { buildSdkScriptSrc } from "./html-transform.js";
 import { bindHost, extraAllowedHosts, hostForUrl, IPV6_LOOPBACK_HOST, linkHost, LOOPBACK_HOST } from "./paths.js";
-import { canonicalFile, SessionStore, sessionKey } from "./session-store.js";
+import { createSessionProxy } from "./proxy.js";
+import { SessionStore, sessionKey } from "./session-store.js";
+import { canonicalTarget } from "./target-url.js";
 import {
   isValidAttachmentKey,
   removeAttachment,
@@ -40,8 +40,6 @@ const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60_000;
 // detached server can run for days, and an upload whose /prompts follow-up never
 // arrived would otherwise linger until the next restart.
 const ATTACHMENT_SWEEP_INTERVAL_MS = 60 * 60_000;
-
-export const RELOAD_DEBOUNCE_MS = 100;
 
 // The attachment upload carries raw image bytes, not JSON, so it bypasses both
 // JSON body parsers and is read straight from the request stream by the route.
@@ -132,7 +130,10 @@ export async function serve({
   const app = express();
   const store = new SessionStore(stateFile);
   const events = new EventEmitter();
-  const watchers = new Map();
+  // One reverse-proxy listener per session (see src/proxy.js), created lazily and held only in
+  // memory - a server restart drops them, and the chrome's chrome-reload SSE event makes the
+  // browser reload the whole page, which re-requests /session/:key and gets a fresh one.
+  const proxies = new Map();
   const activePolls = new Map();
   const deliveredFeedback = new Set();
   const sseClients = new Set();
@@ -186,6 +187,41 @@ export async function serve({
   // the sweeper's reference snapshot and its delete (D5), and `queuePrompts` cannot
   // interleave with a concurrent poll.
 
+  // The origin the injected SDK script is always fetched from, regardless of which proxy
+  // origin/port served the HTML it's injected into - see buildSdkScriptSrc.
+  const mainOrigin = () => `http://${hostForUrl(linkHostName)}:${publicPort}`;
+
+  // Deliberately NOT `async`: the whole body up to `proxies.set` must run in one synchronous
+  // tick, or two concurrent `/session/:key` requests for the same session (Node has no true
+  // parallelism, but each is a separate `await`ed call site) could both see the map empty and
+  // both start a listener before either registers - the map holds the in-flight PROMISE, not
+  // the resolved proxy, precisely so the second caller finds and awaits the first caller's
+  // creation instead of racing it.
+  function ensureSessionProxy(session) {
+    const existing = proxies.get(session.key);
+    if (existing) return existing;
+    const promise = createSessionProxy({
+      key: session.key,
+      targetOrigin: session.target,
+      getSdkScriptSrc: (currentKey) => {
+        const load = store.currentArtifactLoad(currentKey);
+        if (!load) return null;
+        return buildSdkScriptSrc(mainOrigin(), currentKey, load.artifact_revision, load.artifact_load_token);
+      },
+      logEvent,
+    })
+      .then((proxyInstance) => {
+        logEvent?.(`proxy started key=${session.key} target=${session.target} port=${proxyInstance.port}`);
+        return proxyInstance;
+      })
+      .catch((error) => {
+        proxies.delete(session.key);
+        throw error;
+      });
+    proxies.set(session.key, promise);
+    return promise;
+  }
+
   const defaultJsonParser = express.json({ limit: "2mb" });
   app.use((req, res, next) => {
     // The attachment upload reads the raw request stream itself (see the route),
@@ -213,28 +249,28 @@ export async function serve({
 
   app.post("/api/sessions", async (req, res, next) => {
     try {
-      const file = await canonicalFile(req.body.file);
-      const key = sessionKey(file);
+      const { origin, entryPath } = canonicalTarget(req.body.url);
+      const key = sessionKey(origin);
       const reopen = Boolean(req.body.reopen);
       const existing = await store.findByKey(key);
       // A user-initiated end (ending or send-and-ending from the browser) means the human
       // deliberately closed the review surface. Silently reopening it on the next
-      // `interactive-ui <file>` is the exact behavior this route exists to prevent - require an
+      // `interactive-ui <url>` is the exact behavior this route exists to prevent - require an
       // explicit `reopen` opt-in instead of reviving it automatically. Agent-initiated ends
       // (`interactive-ui end`) keep reviving on the next open, same as before this change.
       if (existing?.status === "ended" && existing.ended_by === "user" && !reopen) {
-        logEvent?.(`session open blocked (user-ended) key=${key} file=${file}`);
-        res.json({ key, file, url: existing.url, status: "user-ended" });
+        logEvent?.(`session open blocked (user-ended) key=${key} target=${origin}`);
+        res.json({ key, target: origin, url: existing.url, status: "user-ended" });
         return;
       }
       const sessionUrl = `http://${hostForUrl(linkHostName)}:${publicPort}/session/${key}`;
-      const session = await store.upsertSession(file, sessionUrl);
+      const session = await store.upsertSession(origin, entryPath, sessionUrl);
       if (existing?.status === "ended") {
         clearFeedbackDelivery(key, activePolls, deliveredFeedback, events);
       }
-      logEvent?.(`session opened key=${key} file=${file}`);
-      await watchSession(session, watchers, events, logEvent);
-      res.json({ key, file, url: sessionUrl, status: "opened" });
+      logEvent?.(`session opened key=${key} target=${origin}`);
+      await ensureSessionProxy(session);
+      res.json({ key, target: origin, url: sessionUrl, status: "opened" });
     } catch (error) {
       next(error);
     }
@@ -242,8 +278,8 @@ export async function serve({
 
   app.get("/api/poll", async (req, res, next) => {
     try {
-      const file = await canonicalFile(String(req.query.file || ""));
-      const key = sessionKey(file);
+      const { origin } = canonicalTarget(String(req.query.url || ""));
+      const key = sessionKey(origin);
       const timeoutMs =
         req.query.timeoutMs === undefined ? null : Math.max(0, Math.min(Number(req.query.timeoutMs || 0), 2147483647));
       const immediate = await store.takeFeedback(key);
@@ -410,8 +446,8 @@ export async function serve({
 
   app.post("/api/end", async (req, res, next) => {
     try {
-      const file = await canonicalFile(req.body.file);
-      const key = sessionKey(file);
+      const { origin } = canonicalTarget(req.body.url);
+      const key = sessionKey(origin);
       await store.endSession(key, "agent");
       clearFeedbackDelivery(key, activePolls, deliveredFeedback, events);
       events.emit("ended", key);
@@ -430,20 +466,18 @@ export async function serve({
         return;
       }
       const session = chromeLoad.session;
-      await watchSession(session, watchers, events, logEvent);
-      const artifactHtml = await readFile(session.file, "utf8").catch(() => "");
-      const { faviconTag, title } = extractArtifactHead(artifactHtml);
+      const proxyInstance = await ensureSessionProxy(session);
       // Nothing legitimately frames the review chrome - it is the top-level page.
       // Refusing to be framed denies an attacker page both a window handle to
       // this chrome and a clickjacking surface over Send. Scoped to this route:
-      // /artifact/* is framed by this page, whose sandbox gives it an opaque
+      // the proxied app is framed by this page, whose sandbox gives it an opaque
       // origin no frame-ancestors expression can name.
       res.setHeader("x-frame-options", "DENY");
       res.setHeader("content-security-policy", "frame-ancestors 'none'");
       res.type("html").send(
         createChromeHtml(session, {
-          faviconTag,
-          title: title ? `${title} · Lavish` : "Lavish Editor",
+          title: `${session.target} · interactive-ui`,
+          artifactBaseUrl: `http://127.0.0.1:${proxyInstance.port}${session.entry_path || "/"}`,
           artifactRevision: chromeLoad.artifact_revision,
           artifactLoadToken: chromeLoad.artifact_load_token,
           artifactLoadSequence: chromeLoad.artifact_load_sequence,
@@ -454,10 +488,6 @@ export async function serve({
     } catch (error) {
       next(error);
     }
-  });
-
-  app.get("/artifact/:key", (req, res) => {
-    res.redirect(`/artifact/${req.params.key}/index.html`);
   });
 
   app.post("/api/:key/chrome-loads/begin", async (req, res, next) => {
@@ -498,63 +528,6 @@ export async function serve({
         return;
       }
       res.json({ artifact_revision: result.artifact_revision, artifact_load_token: result.artifact_load_token });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get(/^\/artifact\/([^/]+)\/index\.html$/, async (req, res, next) => {
-    try {
-      const key = req.params[0];
-      const token = String(req.query.artifact_load_token || "");
-      const revision = req.query.artifact_revision;
-      const beforeRead = await store.verifyArtifactLoad(key, token, revision);
-      if (!beforeRead) {
-        res.status(404).send("Session not found");
-        return;
-      }
-      if (!beforeRead.valid) {
-        res
-          .status(409)
-          .type("html")
-          .send(
-            "<!doctype html><title>Artifact load expired</title><p>This artifact load is no longer current. Reload Lavish to continue.</p>",
-          );
-        return;
-      }
-      const html = await readFile(beforeRead.session.file, "utf8");
-      const verified = await store.verifyArtifactLoad(key, token, revision);
-      if (!verified?.valid) {
-        res
-          .status(409)
-          .type("html")
-          .send(
-            "<!doctype html><title>Artifact load expired</title><p>This artifact load is no longer current. Reload Lavish to continue.</p>",
-          );
-        return;
-      }
-      res.type("html").send(injectLavishSdk(html, key, verified.artifact_revision, verified.artifact_load_token));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get(/^\/artifact\/([^/]+)\/(.+)$/, async (req, res, next) => {
-    try {
-      const key = req.params[0];
-      const assetPath = req.params[1];
-      const session = await store.findByKey(key);
-      if (!session) {
-        res.status(404).send("Session not found");
-        return;
-      }
-      const root = path.dirname(session.file);
-      const file = await resolveArtifactAsset(root, assetPath);
-      if (!file) {
-        res.status(403).send("Forbidden");
-        return;
-      }
-      res.sendFile(file, { dotfiles: "allow" });
     } catch (error) {
       next(error);
     }
@@ -776,10 +749,10 @@ export async function serve({
       }
     }
     sseClients.clear();
-    for (const w of watchers.values()) {
-      w.close().catch(() => {});
+    for (const p of proxies.values()) {
+      p.then((instance) => instance.close()).catch(() => {});
     }
-    watchers.clear();
+    proxies.clear();
     httpServer.close(() => shutdownResolve());
     // Force-close keep-alive sockets so SSE / long-polls don't keep us alive.
     if (typeof httpServer.closeAllConnections === "function") {
@@ -1013,104 +986,6 @@ function normalizeOrigin(value) {
   }
 }
 
-// Confines an asset request lexically first, then - like export-bundle.js's guardedRead -
-// resolves the real (symlink-followed) path and refuses anything that escapes the artifact
-// directory, so a symlink placed beside the artifact can't make this route serve an outside
-// file (e.g. ~/.ssh/id_rsa).
-export async function resolveArtifactAsset(root, assetPath) {
-  const file = path.resolve(root, assetPath);
-  const relative = path.relative(root, file);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    return null;
-  }
-  let real;
-  try {
-    real = await realpath(file);
-  } catch (error) {
-    // Nonexistent path (e.g. an asset that hasn't been built yet): nothing to read, so the
-    // lexical confinement above is enough - the caller's existsSync/sendFile handles the 404.
-    // Every other realpath failure fails closed, like guardedRead.
-    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
-      return file;
-    }
-    throw error;
-  }
-  let realRoot;
-  try {
-    realRoot = await realpath(root);
-  } catch {
-    realRoot = path.resolve(root);
-  }
-  const relativeReal = path.relative(realRoot, real);
-  if (relativeReal === ".." || relativeReal.startsWith(`..${path.sep}`) || path.isAbsolute(relativeReal)) {
-    return null;
-  }
-  // Hand back the resolved path, not the requested one: a real path contains no symlinks, so
-  // sendFile re-opening it cannot be redirected by a link swapped in after this check.
-  return real;
-}
-
-/**
- * @param {(key: string) => number} reloadDebounceMs
- */
-async function watchSession(session, watchers, events, logEvent, reloadDebounceMs = () => RELOAD_DEBOUNCE_MS) {
-  if (watchers.has(session.key)) {
-    return;
-  }
-  const target = await resolveWatchTarget(session);
-  if (watchers.has(session.key)) {
-    return;
-  }
-  logEvent?.(`watch session=${session.key} scope=${target.scope} path=${target.path}`);
-  const watcher = chokidar.watch(target.path, target.options);
-  let timer = null;
-  watcher.on("all", (event, file) => {
-    logEvent?.(`watch event=${event} session=${session.key} file=${file ?? ""}`);
-    clearTimeout(timer);
-    timer = setTimeout(() => events.emit("reload", session.key), reloadDebounceMs(session.key));
-  });
-  watcher.on("error", (error) => {
-    const message = error instanceof Error ? error.message : String(error);
-    logEvent?.(`watch error session=${session.key} message=${message}`);
-  });
-  watchers.set(session.key, watcher);
-}
-
-// Watching the artifact's parent directory recursively can stall the event loop when the
-// artifact lives in a large tree (e.g. ~/Downloads). Default to watching only the artifact
-// itself; an artifact opts back into directory-wide live reload via either a
-// `data-interactive-ui-live-reload-root` attribute on its root element or
-// `<meta name="iui-live-reload" content="root">`.
-export async function resolveWatchTarget(session) {
-  const baseOptions = {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
-  };
-  try {
-    const html = await readFile(session.file, "utf8");
-    if (hasLiveReloadRootOptIn(html)) {
-      return {
-        path: path.dirname(session.file),
-        scope: "directory",
-        options: {
-          ...baseOptions,
-          ignored: /(^|[/\\])(\.git|node_modules|dist|build|\.interactive-ui)([/\\]|$)/,
-        },
-      };
-    }
-  } catch {
-    // Fall through to file-only watching when the artifact can't be read.
-  }
-  return { path: session.file, scope: "file", options: baseOptions };
-}
-
-export function hasLiveReloadRootOptIn(html) {
-  if (typeof html !== "string") return false;
-  const searchableHtml = html.replace(/<!--[\s\S]*?-->/g, "");
-  if (/<html\b[^>]*\sdata-interactive-ui-live-reload-root(?:[\s=>/]|$)[^>]*>/i.test(searchableHtml)) return true;
-  return /<meta\b(?=[^>]*name=["']iui-live-reload["'])(?=[^>]*content=["']root["'])[^>]*>/i.test(searchableHtml);
-}
-
 function setPollActive(key, activePolls, deliveredFeedback, events, active) {
   const previousPresence = computePresence(key, activePolls, deliveredFeedback);
   const count = activePolls.get(key) || 0;
@@ -1195,68 +1070,15 @@ const chromeIcons = {
   dismiss: chromeIcon('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 13),
 };
 
-// Display the path with the home directory shortened to "~", split so the directory part can
-// ellipsize in the menu while the file name itself always stays visible.
-export function displayPathParts(file, home = homedir()) {
-  const normalizedFile = file.replaceAll("\\", "/");
-  const normalizedHome = home.replaceAll("\\", "/");
-  const display =
-    normalizedHome && normalizedFile.startsWith(`${normalizedHome}/`)
-      ? `~/${normalizedFile.slice(normalizedHome.length + 1)}`
-      : normalizedFile;
-  const tailStart = display.lastIndexOf("/") + 1;
-  return { head: display.slice(0, tailStart), tail: display.slice(tailStart) };
-}
-
-const LAVISH_DEFAULT_FAVICON =
+const DEFAULT_FAVICON =
   "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>\u{1F48E}</text></svg>\">";
-
-function readTagAttr(tag, name) {
-  // Tokenize real attributes rather than searching for the bare name anywhere in
-  // the tag: a `\b`-anchored name matches attribute-name suffixes (e.g. `href`
-  // inside `data-href`) and names that appear inside another attribute's quoted
-  // value (e.g. `href=` inside a `title="... href=x"`), both of which would make
-  // us adopt the wrong href. Walking whole `name="value"` pairs consumes each
-  // value as one unit, so only genuine attribute names are matched.
-  const attrRe = /([a-z][\w:-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi;
-  const target = name.toLowerCase();
-  let match;
-  while ((match = attrRe.exec(tag)) !== null) {
-    if (match[1].toLowerCase() === target) {
-      return (match[3] ?? match[4] ?? match[5] ?? "").trim();
-    }
-  }
-  return "";
-}
-
-// Pull a tab favicon + title out of the artifact's own <head>. Lavish renders the
-// artifact in a sandboxed iframe, so the artifact's own <link rel="icon"> and
-// <title> never reach the browser tab; surfacing them here makes a wall of Lavish
-// tabs identifiable. Falls back to the Lavish default favicon. Only data: and
-// absolute (http/https/protocol-relative) icon hrefs are adopted verbatim;
-// artifact-relative hrefs would not resolve against the chrome page, so they fall
-// back to the default.
-export function extractArtifactHead(html) {
-  const head = String(html || "").slice(0, 10000);
-  let faviconTag = LAVISH_DEFAULT_FAVICON;
-  const linkTags = head.match(/<link\b(?:"[^"]*"|'[^']*'|[^"'>])*>/gi) || [];
-  const iconTag = linkTags.find((tag) => /(^|\s)icon(\s|$)/i.test(readTagAttr(tag, "rel")));
-  const iconHref = iconTag ? readTagAttr(iconTag, "href") : "";
-  if (iconHref && /^(data:|https?:|\/\/)/i.test(iconHref)) {
-    const safeHref = iconHref.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-    faviconTag = `<link rel="icon" href="${safeHref}">`;
-  }
-  let title = "";
-  const titleMatch = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (titleMatch) title = titleMatch[1].replace(/\s+/g, " ").trim();
-  return { faviconTag, title };
-}
 
 export function createChromeHtml(
   session,
   {
-    faviconTag = LAVISH_DEFAULT_FAVICON,
-    title = "Lavish Editor",
+    faviconTag = DEFAULT_FAVICON,
+    title = "interactive-ui",
+    artifactBaseUrl = "",
     artifactRevision = 0,
     artifactLoadToken = "",
     artifactLoadSequence = 0,
@@ -1266,7 +1088,7 @@ export function createChromeHtml(
 ) {
   const sessionJson = jsonScript({
     key: session.key,
-    file: session.file,
+    url: session.target,
     initialChat: session.chat || [],
     initialArtifactRevision: artifactRevision,
     initialArtifactLoadToken: artifactLoadToken,
@@ -1275,7 +1097,7 @@ export function createChromeHtml(
     modeToggleHotkeyKey: MODE_TOGGLE_HOTKEY_KEY,
     attachmentMaxBytes,
   });
-  const { head: pathHead, tail: pathTail } = displayPathParts(session.file);
+  const targetDisplay = `${session.target}${session.entry_path && session.entry_path !== "/" ? session.entry_path : ""}`;
   const bodyClass = "interactive-ui";
   const modeHotkeyUpper = MODE_TOGGLE_HOTKEY_KEY.toUpperCase();
   const modeToggleHint = `Toggle annotate/explore mode (⌘${modeHotkeyUpper} / Ctrl+${modeHotkeyUpper})`;
@@ -1289,9 +1111,9 @@ ${faviconTag}
 <link rel="stylesheet" href="/chrome.css">
 </head>
 <body class="${bodyClass}">
-<div class="bar"><div class="brand"><span class="brand-mark">Lavish</span><span class="brand-support">Editor</span></div><div class="spacer" aria-hidden="true"></div><button class="annotate-switch" id="annotation" type="button" aria-pressed="true" title="${escapeHtml(modeToggleHint)}"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span><span>Annotate</span></button><div class="more-wrap" id="moreWrap"><button class="more-button" id="moreButton" type="button" title="More" aria-haspopup="menu" aria-expanded="false">${chromeIcons.more}</button><div class="menu more-menu" id="moreMenu" hidden><div class="menu-head"><div class="menu-label">Editing</div><button class="menu-file" id="copyPath" type="button" title="Copy path · ${escapeHtml(session.file)}">${chromeIcons.file}<span class="menu-file-text"><span class="path-head">${escapeHtml(pathHead)}</span><span class="path-tail">${escapeHtml(pathTail)}</span></span><span class="copy-hint" id="copyHint"><span class="icon-copy">${chromeIcons.copy}</span><span class="icon-check">${chromeIcons.check}</span><span id="copyHintText">Copy</span></span></button></div><div class="menu-rule"></div><button class="menu-item" id="reloadArtifact" type="button">${chromeIcons.refresh}<span>Reload artifact</span></button><button class="menu-item" id="copySnapshot" type="button">${chromeIcons.camera}<span>Copy DOM snapshot</span></button><div class="menu-rule"></div><button class="menu-item danger" id="end" type="button">${chromeIcons.exit}<span>End session</span></button></div></div></div>
-<div class="layout"><div class="frame"><iframe id="artifact" sandbox="allow-scripts allow-forms allow-popups allow-downloads" data-artifact-src="/artifact/${session.key}/index.html"></iframe></div><aside class="panel"><h2>Conversation</h2><div class="panel-scroll" id="panelScroll"><div class="chat" id="chatLog"></div><div class="annotation-pills" id="annotationPills"></div></div><div class="composer"><div class="presence-banner handoff-banner" id="handoffBanner" hidden><span>This review is open in another Lavish tab.</span><button class="handoff-takeover" id="handoffTakeover" type="button">Take over here</button></div><div class="presence-banner" id="presenceBanner" hidden>Your agent is not listening. If this persists, ask your agent to poll for updates from Lavish.</div><textarea id="chatInput" placeholder="Write a message for the agent..."></textarea><div class="send-hint" id="sendHint" hidden>Write a message or annotate an element first.</div><div class="actions" id="sendActions"><button class="button button-danger" id="sendAndEnd" type="button">${chromeIcons.exit}<span>Send &amp; End</span></button><button class="button" id="send">Send to Agent</button></div></div></aside></div>
-<div class="ended-overlay" id="endedOverlay" hidden><div class="ended-card"><div class="ended-title">Session ended.<br>Return to your agent to continue.</div><p class="ended-copy">${escapeHtml(session.file)}</p></div></div>
+<div class="bar"><div class="brand"><span class="brand-mark">interactive-ui</span></div><div class="spacer" aria-hidden="true"></div><button class="annotate-switch" id="annotation" type="button" aria-pressed="true" title="${escapeHtml(modeToggleHint)}"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span><span>Annotate</span></button><div class="more-wrap" id="moreWrap"><button class="more-button" id="moreButton" type="button" title="More" aria-haspopup="menu" aria-expanded="false">${chromeIcons.more}</button><div class="menu more-menu" id="moreMenu" hidden><div class="menu-head"><div class="menu-label">Editing</div><button class="menu-file" id="copyPath" type="button" title="Copy URL · ${escapeHtml(targetDisplay)}">${chromeIcons.file}<span class="menu-file-text"><span class="path-head"></span><span class="path-tail">${escapeHtml(targetDisplay)}</span></span><span class="copy-hint" id="copyHint"><span class="icon-copy">${chromeIcons.copy}</span><span class="icon-check">${chromeIcons.check}</span><span id="copyHintText">Copy</span></span></button></div><div class="menu-rule"></div><button class="menu-item" id="reloadArtifact" type="button">${chromeIcons.refresh}<span>Reload</span></button><button class="menu-item" id="copySnapshot" type="button">${chromeIcons.camera}<span>Copy DOM snapshot</span></button><div class="menu-rule"></div><button class="menu-item danger" id="end" type="button">${chromeIcons.exit}<span>End session</span></button></div></div></div>
+<div class="layout"><div class="frame"><iframe id="artifact" sandbox="allow-scripts allow-forms allow-popups allow-downloads" data-artifact-src="${escapeHtml(artifactBaseUrl)}"></iframe></div><aside class="panel"><h2>Conversation</h2><div class="panel-scroll" id="panelScroll"><div class="chat" id="chatLog"></div><div class="annotation-pills" id="annotationPills"></div></div><div class="composer"><div class="presence-banner handoff-banner" id="handoffBanner" hidden><span>This review is open in another interactive-ui tab.</span><button class="handoff-takeover" id="handoffTakeover" type="button">Take over here</button></div><div class="presence-banner" id="presenceBanner" hidden>Your agent is not listening. If this persists, ask your agent to poll for updates.</div><textarea id="chatInput" placeholder="Write a message for the agent..."></textarea><div class="send-hint" id="sendHint" hidden>Write a message or annotate an element first.</div><div class="actions" id="sendActions"><button class="button button-danger" id="sendAndEnd" type="button">${chromeIcons.exit}<span>Send &amp; End</span></button><button class="button" id="send">Send to Agent</button></div></div></aside></div>
+<div class="ended-overlay" id="endedOverlay" hidden><div class="ended-card"><div class="ended-title">Session ended.<br>Return to your agent to continue.</div><p class="ended-copy">${escapeHtml(targetDisplay)}</p></div></div>
 <script id="iui-session" type="application/json">${sessionJson}</script>
 <script src="/chrome-client.js"></script>
 </body>

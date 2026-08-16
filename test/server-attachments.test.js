@@ -22,8 +22,7 @@ const PNG_2x1 = Buffer.from(
  */
 async function withSession(run, { env } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "iui-attach-srv-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
+  const artifact = "http://localhost:5173";
   const saved = {};
   if (env) {
     for (const [name, value] of Object.entries(env)) {
@@ -37,7 +36,7 @@ async function withSession(run, { env } = {}) {
     const open = await fetch(`${base}/api/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
+      body: JSON.stringify({ url: artifact }),
     });
     const { key } = await open.json();
     await run({ base, key, artifact });
@@ -263,7 +262,7 @@ test("a queued prompt carries the server-vetted attachment path, not the client'
       }),
     });
     assert.equal(queued.status, 200);
-    const poll = await fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=0`);
+    const poll = await fetch(`${base}/api/poll?url=${encodeURIComponent(artifact)}&timeoutMs=0`);
     const feedback = await poll.json();
     const attachments = feedback.prompts[0].attachments;
     assert.equal(attachments.length, 1);
@@ -302,7 +301,7 @@ test("prompts POST rejects the batch atomically (400) when an attachment can't b
       [{ id: unknown, reason: "not-found" }],
     );
     // Persist nothing: the poll sees no feedback, so the valid image is not half-delivered.
-    const poll = await fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=0`);
+    const poll = await fetch(`${base}/api/poll?url=${encodeURIComponent(artifact)}&timeoutMs=0`);
     const feedback = await poll.json();
     assert.notEqual(feedback.status, "feedback");
   });

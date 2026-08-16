@@ -139,7 +139,7 @@ test("createSkillMarkdown omits setup guidance", () => {
 test("createSkillMarkdown uses non-interactive npx commands", () => {
   const md = createSkillMarkdown();
 
-  assert.match(md, /`npx -y interactive-ui <html-file>`/);
+  assert.match(md, /`npx -y interactive-ui <url>`/);
   assert.match(md, /If interactive-ui output shows a follow-up command starting with `interactive-ui`/);
   assert.match(md, /run it as `npx -y interactive-ui/);
   assert.doesNotMatch(md, /`npx interactive-ui/);
@@ -151,7 +151,7 @@ test("createSkillMarkdown documents installed-copy fallback for restricted sandb
 
   assert.match(md, /restricted subprocess sandboxes/);
   assert.match(md, /status 216/);
-  assert.match(md, /`node "\$\(npm root\)\/interactive-ui\/dist\/cli\.mjs" <html-file>`/);
-  assert.match(md, /`node "\$\(npm root -g\)\/interactive-ui\/dist\/cli\.mjs" <html-file>`/);
-  assert.match(md, /bare `interactive-ui <html-file>` bin/);
+  assert.match(md, /`node "\$\(npm root\)\/interactive-ui\/dist\/cli\.mjs" <url>`/);
+  assert.match(md, /`node "\$\(npm root -g\)\/interactive-ui\/dist\/cli\.mjs" <url>`/);
+  assert.match(md, /bare `interactive-ui <url>` bin/);
 });

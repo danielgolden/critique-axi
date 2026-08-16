@@ -3,7 +3,7 @@
 const sessionDataElement = document.getElementById("iui-session");
 const sessionData = JSON.parse(sessionDataElement?.textContent || "{}");
 const key = String(sessionData.key || "");
-const filePath = String(sessionData.file || "");
+const targetUrl = String(sessionData.url || "");
 const queueStorageKey = "interactive-ui:queued:" + key;
 const internalQueueKeyField = "_iuiQueueKey";
 const initialChat = Array.isArray(sessionData.initialChat) ? sessionData.initialChat : [];
@@ -625,7 +625,7 @@ function markSessionEnded() {
 }
 
 function copyFilePath() {
-  copyText(filePath);
+  copyText(targetUrl);
   copyHint.classList.add("copied");
   copyHintText.textContent = "Copied";
   clearTimeout(copyHintTimer);

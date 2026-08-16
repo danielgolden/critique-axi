@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { readFile, realpath, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
 
 import { AsyncMutex } from "./async-mutex.js";
 
@@ -45,15 +44,14 @@ export class SessionStore {
   async listSessions() {
     return this.runExclusive(async () => {
       const state = await this.readState();
-      return Object.values(state.sessions).sort((a, b) => a.file.localeCompare(b.file));
+      return Object.values(state.sessions).sort((a, b) => a.target.localeCompare(b.target));
     });
   }
 
-  async findByFile(file) {
-    const absolute = await canonicalFile(file);
+  async findByTarget(target) {
     return this.runExclusive(async () => {
       const state = await this.readState();
-      return state.sessions[sessionKey(absolute)] || null;
+      return state.sessions[sessionKey(target)] || null;
     });
   }
 
@@ -64,23 +62,20 @@ export class SessionStore {
     });
   }
 
-  async upsertSession(file, url) {
-    // `canonicalFile` (a realpath) does not touch state, so resolve it before
-    // taking the lock and keep only the read-modify-write inside the critical
-    // section.
-    const absolute = await canonicalFile(file);
-    return this.lock.runExclusive(() => this.#upsertSessionLocked(absolute, url));
+  async upsertSession(target, entryPath, url) {
+    return this.lock.runExclusive(() => this.#upsertSessionLocked(target, entryPath, url));
   }
 
-  async #upsertSessionLocked(absolute, url) {
-    const key = sessionKey(absolute);
+  async #upsertSessionLocked(target, entryPath, url) {
+    const key = sessionKey(target);
     const state = await this.readState();
     const existing = state.sessions[key] || {};
     const existingPrompts = existing.prompts || [];
     const existingStatus = existing.status === "ended" ? "open" : existing.status || "open";
     const session = {
       key,
-      file: absolute,
+      target,
+      entry_path: entryPath || "/",
       url,
       status: existingStatus === "feedback" && existingPrompts.length === 0 ? "open" : existingStatus,
       pending_prompts: existing.pending_prompts || 0,
@@ -164,6 +159,16 @@ export class SessionStore {
     session.updated_at = new Date().toISOString();
     await this.writeState(state);
     return session;
+  }
+
+  // Pure in-memory peek at the current artifact-load epoch for a session, with no state.json
+  // I/O and no lock - used by the reverse proxy to stamp every proxied HTML response with a
+  // load token that is *currently* valid, without needing the request's own query string to
+  // carry one (an in-app navigation to a path the chrome never set never has one).
+  currentArtifactLoad(key) {
+    const load = this.artifactLoads.get(key);
+    if (!load) return null;
+    return { artifact_revision: load.artifactRevision, artifact_load_token: load.artifactLoadToken };
   }
 
   async issueReviewerHandoff(key) {
@@ -466,13 +471,11 @@ export class SessionStore {
   }
 }
 
-export async function canonicalFile(file) {
-  const absolute = path.resolve(file);
-  return realpath(absolute);
-}
-
-export function sessionKey(file) {
-  return crypto.createHash("sha256").update(file).digest("hex").slice(0, 16);
+// Session identity is the sha256 prefix of the target's canonical ORIGIN (see target-url.js) -
+// not a secret, since anyone who can see a session URL can derive it; only possession of the
+// server's own chrome (same-origin checks on state-changing routes) grants any authority.
+export function sessionKey(target) {
+  return crypto.createHash("sha256").update(target).digest("hex").slice(0, 16);
 }
 
 // Returns `{ prompt, malformed }`: `malformed` is non-empty when the payload's

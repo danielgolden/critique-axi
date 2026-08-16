@@ -45,7 +45,7 @@ import {
 } from "../src/cli.js";
 import { resolveVsCodeSettingsFile } from "../src/plugin.js";
 import { serve } from "../src/server.js";
-import { canonicalFile, sessionKey } from "../src/session-store.js";
+import { sessionKey } from "../src/session-store.js";
 
 async function waitForPollListening(base, key, timeoutMs = 10_000) {
   const controller = new AbortController();
@@ -112,25 +112,24 @@ test("CLI version tracks package.json so release-please bumps reach the publishe
   assert.equal(VERSION, packageJson.version);
 });
 
-test("home output teaches agents when and how to use Lavish Editor", () => {
+test("home output teaches agents when and how to use interactive-ui", () => {
   const output = createHomeOutput({ bin: `${os.homedir()}/.local/bin/interactive-ui`, sessions: [] });
 
   assert.equal(output.bin, "~/.local/bin/interactive-ui");
-  assert.match(output.description, /Lavish Editor/);
-  assert.match(output.description, /complex response/);
-  assert.match(output.description, /consider using Lavish Editor/);
-  assert.match(output.description, /First generate an interactive HTML artifact/);
+  assert.match(output.description, /interactive-ui/);
+  assert.match(output.description, /annotate and give feedback/);
+  assert.match(output.description, /running dev server/);
   assert.deepEqual(output.sessions, []);
   assert.equal("use_cases" in output, false);
   assert.equal("example_use_cases" in output, false);
   assert.equal("artifact_guidance" in output, false);
-  assert.ok(output.help.some((item) => item.includes("interactive-ui <html-file>")));
+  assert.ok(output.help.some((item) => item.includes("interactive-ui <url>")));
   assert.ok(output.help.some((item) => item.includes("browser-based feedback loop")));
 });
 
 test("home output warns agents that poll needs an observable wake path", () => {
   const output = createHomeOutput({ bin: "interactive-ui", sessions: [] });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <html-file>"));
+  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
 
   assert.ok(pollHelp, "home help mentions the poll command");
   assert.match(pollHelp, /long-poll/);
@@ -156,7 +155,7 @@ test("ambient and per-artifact output never nags about installing the plugin", (
 
 test("home output tailors poll guidance when invoked under Codex", () => {
   const output = createHomeOutput({ bin: "interactive-ui", sessions: [], agent: "codex" });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <html-file>"));
+  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
 
   assertObservablePollWakePath(pollHelp);
   assert.match(pollHelp, /Codex detected/);
@@ -165,7 +164,7 @@ test("home output tailors poll guidance when invoked under Codex", () => {
 
 test("home output keeps static skill poll guidance safe and agent-neutral", () => {
   const output = createHomeOutput({ bin: "interactive-ui", sessions: [], agent: "static" });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <html-file>"));
+  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
 
   assertObservablePollWakePath(pollHelp);
   assert.doesNotMatch(pollHelp, /keep the poll attached to the active turn/i);
@@ -195,7 +194,7 @@ test("top-level help renders static home output without dynamic sessions", async
     );
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.match(result.stdout, /interactive-ui <html-file>/);
+    assert.match(result.stdout, /interactive-ui <url>/);
     assert.match(result.stdout, /never kill it/);
     assert.match(result.stdout, /queued feedback is never lost/);
     assert.doesNotMatch(result.stdout, /above 10 minutes/);
@@ -219,13 +218,13 @@ test("home directory collapse tolerates Windows mixed separators", () => {
 
 test("open output keeps the user URL in session data and next_step focused on polling", () => {
   const output = createOpenOutput({
-    file: "/tmp/artifact.html",
-    url: "http://localhost:4387/session/abc123",
+    url: "http://localhost:3000",
+    sessionUrl: "http://localhost:4387/session/abc123",
     status: "opened",
   });
 
-  assert.equal(output.session.file, "/tmp/artifact.html");
-  assert.equal(output.session.url, "http://localhost:4387/session/abc123");
+  assert.equal(output.session.url, "http://localhost:3000");
+  assert.equal(output.session.session_url, "http://localhost:4387/session/abc123");
   assert.equal(output.session.status, "opened");
   // Keyword-level lock on the load-bearing semantics of this agent-facing string:
   // poll now (not the user-facing URL), never kill the poll, no --timeout-ms, and the
@@ -233,7 +232,7 @@ test("open output keeps the user URL in session data and next_step focused on po
   assert.doesNotMatch(output.next_step, /Tell the user (?:to open|to visit)/i);
   assert.doesNotMatch(output.next_step, /http:\/\/localhost:4387\/session\/abc123/);
   assert.match(output.next_step, /Do not respond to the user just yet\. Now you must run/);
-  assert.match(output.next_step, /interactive-ui poll \/tmp\/artifact\.html/);
+  assert.match(output.next_step, /interactive-ui poll http:\/\/localhost:3000/);
   assert.doesNotMatch(output.next_step, /layout_warnings/);
   assert.match(output.next_step, /never kill it/);
   assertObservablePollWakePath(output.next_step);
@@ -246,8 +245,8 @@ test("open output keeps the user URL in session data and next_step focused on po
 
 test("open output gives Codex the shared wake-path contract plus an attached-turn warning", () => {
   const output = createOpenOutput({
-    file: "/tmp/artifact.html",
-    url: "http://localhost:4387/session/abc123",
+    url: "http://localhost:3000",
+    sessionUrl: "http://localhost:4387/session/abc123",
     status: "opened",
     agent: "codex",
   });
@@ -259,16 +258,16 @@ test("open output gives Codex the shared wake-path contract plus an attached-tur
 
 test("a user-ended open refuses with a status agents can branch on, not a URL to open", () => {
   const output = createUserEndedOpenOutput({
-    file: "/tmp/artifact.html",
-    url: "http://localhost:4387/session/abc123",
+    url: "http://localhost:3000",
+    sessionUrl: "http://localhost:4387/session/abc123",
   });
 
-  assert.equal(output.session.file, "/tmp/artifact.html");
+  assert.equal(output.session.url, "http://localhost:3000");
   assert.equal(output.session.status, "user-ended");
-  assert.match(output.next_step, /user explicitly ended this Lavish Editor session from the browser/);
+  assert.match(output.next_step, /user explicitly ended this session from the browser/);
   assert.match(output.next_step, /did not reopen it/);
   assert.match(output.next_step, /Do not reopen unless the user asks for further review/);
-  assert.match(output.next_step, /interactive-ui \/tmp\/artifact\.html --reopen/);
+  assert.match(output.next_step, /interactive-ui http:\/\/localhost:3000 --reopen/);
 });
 
 test("poll help requires an observable wake path", () => {
@@ -354,7 +353,7 @@ test("a fatal artifact failure is the only thing that reaches the agent without 
 
   assert.ok("artifact_failures" in output);
   assert.equal(output.artifact_failures.length, 1);
-  assert.match(output.next_step, /1 fatal artifact failure detected/);
+  assert.match(output.next_step, /1 fatal failure detected/);
   assert.match(output.next_step, /the review surface could not be used/);
   assert.match(output.next_step, /artifact-asset-unavailable/);
 });
@@ -414,7 +413,7 @@ test("a poll reporting the session ended by the user tells the agent to stop and
 
   assert.equal(output.session.status, "ended");
   assert.equal(output.session.ended_by, "user");
-  assert.match(output.next_step, /user ended this Lavish Editor session/);
+  assert.match(output.next_step, /user ended this session/);
   assert.match(output.next_step, /Stop polling/);
   assert.match(output.next_step, /do not run `interactive-ui \/tmp\/report\.html` to reopen it/);
   assert.match(output.next_step, /deliver any remaining updates directly in this conversation/i);
@@ -467,10 +466,10 @@ test("the final feedback batch before an agent end preserves ended_by and allows
 
   assert.equal(output.session.session_ended, true);
   assert.equal(output.session.ended_by, "agent");
-  assert.match(output.next_step, /last feedback before the Lavish Editor session ended/);
+  assert.match(output.next_step, /last feedback before the session ended/);
   assert.match(output.next_step, /interactive-ui \/tmp\/report\.html`\s+to open a fresh session/);
   assert.doesNotMatch(output.next_step, /--reopen/);
-  assert.doesNotMatch(output.next_step, /user ended this Lavish Editor session/);
+  assert.doesNotMatch(output.next_step, /user ended this session/);
 });
 
 test("final user-ended feedback still reports a fatal artifact failure without reopening", () => {
@@ -485,8 +484,8 @@ test("final user-ended feedback still reports a fatal artifact failure without r
     },
   });
 
-  assert.match(output.next_step, /fatal artifact failure/);
-  assert.match(output.next_step, /confirm it renders without reopening this ended Lavish session/);
+  assert.match(output.next_step, /fatal failure/);
+  assert.match(output.next_step, /confirm it renders without reopening this ended session/);
   assert.doesNotMatch(output.next_step, /--reopen/);
 });
 
@@ -502,7 +501,7 @@ test("final agent-ended feedback points a fatal artifact failure at a fresh sess
     },
   });
 
-  assert.match(output.next_step, /fatal artifact failure/);
+  assert.match(output.next_step, /fatal failure/);
   assert.match(output.next_step, /to open a fresh session/);
 });
 
@@ -583,19 +582,18 @@ test("shouldNarratePollWaitTicks heartbeats only in an interactive terminal", ()
 
 test("spawned poll with piped stderr banners once and leaves re-run guidance when killed", async () => {
   const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-poll-wait-test-`);
-  const artifact = `${stateDir}/artifact.html`;
-  await writeFile(artifact, "<html><body>hello</body></html>", "utf8");
   const server = await serve({ port: 0, stateFile: `${stateDir}/state.json`, version: VERSION });
   const base = `http://127.0.0.1:${server.port}`;
+  const artifact = "http://127.0.0.1:1";
   try {
     const sessionResponse = await fetch(`${base}/api/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
+      body: JSON.stringify({ url: artifact }),
     });
     assert.ok(sessionResponse.ok, "session opens");
 
-    const key = sessionKey(await canonicalFile(artifact));
+    const key = sessionKey(artifact);
 
     const child = spawn(
       process.execPath,
@@ -648,10 +646,19 @@ test("waiting next step reassures agents that re-running poll loses nothing", ()
   assert.match(output.next_step, /queued feedback is never lost/);
 });
 
-test("html file arguments normalize to the hidden open command", () => {
+test("bare-word and URL arguments normalize to the hidden open command", () => {
+  // A bare non-flag first arg always normalizes to `open`, regardless of whether it looks like
+  // a URL - `openCommand` is what actually validates it via `canonicalTarget`.
   assert.deepEqual(normalizeArgv(["report.html"]), ["open", "report.html"]);
-  assert.deepEqual(normalizeArgv(["--no-open", "report.html"]), ["open", "--no-open", "report.html"]);
-  assert.deepEqual(normalizeArgv(["poll", "report.html"]), ["poll", "report.html"]);
+  assert.deepEqual(normalizeArgv(["http://localhost:3000"]), ["open", "http://localhost:3000"]);
+  // A flag-prefixed first arg only normalizes to `open` when some argument looks URL-shaped.
+  assert.deepEqual(normalizeArgv(["--no-open", "http://localhost:3000"]), [
+    "open",
+    "--no-open",
+    "http://localhost:3000",
+  ]);
+  assert.deepEqual(normalizeArgv(["--no-open", "report.html"]), ["--no-open", "report.html"]);
+  assert.deepEqual(normalizeArgv(["poll", "http://localhost:3000"]), ["poll", "http://localhost:3000"]);
   assert.deepEqual(normalizeArgv(["setup", "hooks"]), ["setup", "hooks"]);
   assert.deepEqual(normalizeArgv(["--help"]), ["--help"]);
 });
@@ -1237,7 +1244,7 @@ test("polling a file without an active session tells the agent to open it first"
     (error) => {
       assert.ok(error instanceof AxiError);
       assert.equal(error.code, "NOT_FOUND");
-      assert.match(error.message, /No active Lavish Editor session/);
+      assert.match(error.message, /No active review session for this URL/);
       assert.ok(error.suggestions.some((item) => item.includes("interactive-ui /tmp/report.html")));
       return true;
     },
@@ -1250,7 +1257,7 @@ test("network fetch failures become structured Lavish server errors", async () =
     (error) => {
       assert.ok(error instanceof AxiError);
       assert.equal(error.code, "SERVER_ERROR");
-      assert.match(error.message, /Lavish Editor server connection failed/);
+      assert.match(error.message, /interactive-ui server connection failed/);
       assert.ok(error.suggestions.some((item) => item.includes("interactive-ui server --verbose")));
       return true;
     },
@@ -1303,7 +1310,7 @@ test("fetchJson reports interrupted response body failures without retrying", as
       (error) => {
         assert.ok(error instanceof AxiError);
         assert.equal(error.code, "SERVER_ERROR");
-        assert.match(error.message, /Lavish Editor poll response was interrupted/);
+        assert.match(error.message, /interactive-ui poll response was interrupted/);
         return true;
       },
     );

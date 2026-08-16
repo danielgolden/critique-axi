@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -45,11 +45,10 @@ test("queued prompts are returned with DOM snapshot context and then cleared", a
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.queuePrompts(session.key, {
       domSnapshot: 'uid=1 h1 "Hello"',
       prompts: [{ uid: "1", prompt: "Make this warmer", selector: "h1", tag: "h1", text: "Hello" }],
@@ -72,11 +71,10 @@ test("queued text selection prompts preserve range anchors", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<p id='intro'>Hello <strong>bright</strong> world</p>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const target = {
       type: "text-range",
       text: "lo bright wo",
@@ -104,11 +102,10 @@ test("a retried begin request reuses the same load epoch", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const context = await store.issueReviewerHandoff(session.key);
     const first = await store.beginArtifactLoad(session.key, {
       requestId: "request-1",
@@ -149,11 +146,10 @@ test("reopening a session preserves the live reviewer handoff and artifact load"
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const handoff = await store.issueReviewerHandoff(session.key);
     const load = await store.beginArtifactLoad(session.key, {
       requestId: "live-load",
@@ -162,7 +158,7 @@ test("reopening a session preserves the live reviewer handoff and artifact load"
     });
     const before = await store.verifyArtifactLoad(session.key, load.artifact_load_token, load.artifact_revision);
 
-    await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const after = await store.verifyArtifactLoad(session.key, load.artifact_load_token, load.artifact_revision);
     const next = await store.beginArtifactLoad(session.key, {
       requestId: "next-load",
@@ -182,11 +178,10 @@ test("typed handoff outcomes separate superseded and no-handoff begins", async (
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const noHandoff = await store.beginArtifactLoad(session.key, {
       requestId: "missing",
       requestSequence: 1,
@@ -230,11 +225,10 @@ test("fatal artifact failures still reach the agent without user action", async 
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const load = await beginArtifactLoad(store, session.key);
     const result = await store.recordArtifactFailures(session.key, {
       ...diagnosticPayload(load, 1),
@@ -258,11 +252,10 @@ test("an artifact failure reported without a matching load token is stale and ha
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await beginArtifactLoad(store, session.key);
 
     const staleFailure = await store.recordArtifactFailures(session.key, {
@@ -279,11 +272,10 @@ test("ending a session makes feedback return ended", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.endSession(session.key);
 
     const result = await store.takeFeedback(session.key);
@@ -297,11 +289,10 @@ test("ending a session defaults to agent-initiated and takeFeedback reports who 
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const ended = await store.endSession(session.key);
 
     assert.equal(ended.ended_by, "agent");
@@ -317,11 +308,10 @@ test("ending a session as the user is recorded distinctly from an agent end", as
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const ended = await store.endSession(session.key, "user");
 
     assert.equal(ended.ended_by, "user");
@@ -337,11 +327,10 @@ test("agent cleanup cannot overwrite an existing user end", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.endSession(session.key, "user");
     const ended = await store.endSession(session.key, "agent");
 
@@ -358,11 +347,10 @@ test("the final feedback batch before an end flags session_ended with who ended 
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     // Browser send-and-end: prompts land first, then the session ends before delivery.
     await store.queuePrompts(session.key, {
       domSnapshot: 'uid=1 h1 "Hello"',
@@ -386,11 +374,10 @@ test("queued prompts can atomically carry a browser end intent", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.queuePrompts(session.key, {
       domSnapshot: 'uid=1 h1 "Hello"',
       endSession: true,
@@ -414,11 +401,10 @@ test("late prompts after a user end preserve the ended session state", async () 
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.endSession(session.key, "user");
     await store.queuePrompts(session.key, {
       domSnapshot: 'uid=1 h1 "Hello"',
@@ -446,11 +432,10 @@ test("prompts queued before ending are still delivered before the ended status",
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     // Browser send-and-end with no agent listening: prompts land first, then the session ends.
     await store.queuePrompts(session.key, {
       domSnapshot: 'uid=1 h1 "Hello"',
@@ -475,11 +460,10 @@ test("agent replies are stored in session chat history", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.addAgentReply(session.key, "Applied the requested changes.");
 
     const updated = await store.findByKey(session.key);
@@ -496,11 +480,10 @@ test("freeform user prompts are stored in session chat history", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.queuePrompts(session.key, {
       prompts: [
         { uid: "", prompt: "Please make this clearer", selector: "", tag: "message", text: "Freeform message" },
@@ -521,11 +504,10 @@ test("queued prompt attachments are resolved server-side and client path claims 
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
 
     // The resolver stands in for the on-disk attachment store: only a known id
     // resolves, and it returns the authoritative metadata (never the client's).
@@ -574,11 +556,10 @@ test("duplicate attachment ids preserve logical refs and count toward prompt cap
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const id = "a".repeat(64) + ".png";
     const resolveAttachment = async (_key, attachmentId) => ({
       id: attachmentId,
@@ -665,11 +646,10 @@ test("queuePrompts rejects the batch atomically when the count or byte cap is ex
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const ids = [0, 1, 2, 3, 4].map((n) => String(n).repeat(64).slice(0, 64) + ".png");
     const resolveAttachment = async (_key, id) => ({
       id,
@@ -725,11 +705,10 @@ test("queuePrompts rejects the batch atomically when an attachment id is unknown
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const known = "a".repeat(64) + ".png";
     const unknown = "b".repeat(64) + ".png";
     const resolveAttachment = async (_key, id) =>
@@ -766,11 +745,10 @@ test("attachments are dropped when no resolver is supplied", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await store.queuePrompts(session.key, {
       prompts: [
         {
@@ -794,11 +772,10 @@ test("referencedAttachmentIds covers pending prompts, then the delivery read gra
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     const id = "a".repeat(64) + ".png";
     const resolveAttachment = async (_key, ref) => ({
       id: ref,
@@ -836,11 +813,10 @@ test("queuePrompts and takeFeedback serialize so a mid-resolution poll never clo
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hi</h1>");
+    const artifact = "http://localhost:5173";
 
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
 
     // Prompt A is already queued and undelivered.
     await store.queuePrompts(session.key, { prompts: [{ uid: "A", prompt: "A", selector: "", tag: "h1", text: "" }] });
@@ -893,10 +869,9 @@ async function withStore(run) {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
-    const artifact = path.join(dir, "artifact.html");
-    await writeFile(artifact, "<h1>Hello</h1>");
+    const artifact = "http://localhost:5173";
     const store = new SessionStore(stateFile);
-    const session = await store.upsertSession(artifact, "http://localhost:4387/session/test");
+    const session = await store.upsertSession(artifact, "/", "http://localhost:4387/session/test");
     await run({ store, session });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -1190,7 +1165,7 @@ test("reopening a session preserves the delivery read grace (post-poll-retention
     // `upsertSession` rebuilds the session from an explicit field list, so any field
     // it forgets is erased. Re-opening the artifact during the grace hour must not
     // drop the protection and hand the next sweep a path the agent is still reading.
-    await store.upsertSession(session.file, "http://localhost:4387/session/test");
+    await store.upsertSession(session.target, "/", "http://localhost:4387/session/test");
 
     assert.ok(
       (await store.referencedAttachmentIds()).has(`${session.key}/${id}`),
