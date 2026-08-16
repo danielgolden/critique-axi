@@ -706,8 +706,8 @@ test("SDK reserved commands pass through instead of normalizing to open", () => 
 
 test("setup hooks resolves HOME before platform-specific user profile variables", () => {
   assert.equal(
-    resolveHookHomeDir({ HOME: "/tmp/lavish-home", USERPROFILE: "C:\\Users\\runneradmin" }, "/fallback"),
-    "/tmp/lavish-home",
+    resolveHookHomeDir({ HOME: "/tmp/interactive-ui-home", USERPROFILE: "C:\\Users\\runneradmin" }, "/fallback"),
+    "/tmp/interactive-ui-home",
   );
 });
 
@@ -745,10 +745,10 @@ test("setup hooks creates a Copilot CLI hook that injects additional context", (
   assert.equal(unchanged, updated);
 });
 
-test("Copilot CLI ambient context script wraps lavish output as hook JSON", async () => {
+test("Copilot CLI ambient context script wraps interactive-ui output as hook JSON", async () => {
   const tempDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-copilot-hook-`);
   try {
-    const fakeCli = path.join(tempDir, "fake-lavish.js");
+    const fakeCli = path.join(tempDir, "fake-interactive-ui.js");
     await writeFile(fakeCli, 'console.log("sessions: []");\n', "utf8");
     const command = `"${process.execPath}" "${fakeCli}"`;
     const result = spawnSync(process.execPath, ["-e", createCopilotCliAmbientContextScript(command)], {
@@ -1178,7 +1178,7 @@ test("shouldRestartServer reuses a server running the same version", () => {
   assert.equal(shouldRestartServer("0.1.4", { ok: true, version: "0.1.4" }), false);
 });
 
-test("shouldRestartServer restarts same-version Lavish servers when forced", () => {
+test("shouldRestartServer restarts same-version interactive-ui servers when forced", () => {
   assert.equal(shouldRestartServer("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.4" }, true), true);
   assert.equal(shouldRestartServer("0.1.4", { ok: true, app: "other", version: "0.1.4" }, true), false);
 });
@@ -1206,16 +1206,16 @@ test("shouldKillProcessOnPort does not kill unidentified health responders", () 
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "other", version: "0.1.3" }), false);
 });
 
-test("shouldKillProcessOnPort kills pre-handshake Lavish servers after shutdown fails", () => {
+test("shouldKillProcessOnPort kills pre-handshake interactive-ui servers after shutdown fails", () => {
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true }), true);
 });
 
-test("shouldKillProcessOnPort only kills Lavish servers with a mismatched version", () => {
+test("shouldKillProcessOnPort only kills interactive-ui servers with a mismatched version", () => {
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.3" }), true);
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.4" }), false);
 });
 
-test("shutdownServerOnPort kills pre-handshake Lavish servers when shutdown does not free the port", async () => {
+test("shutdownServerOnPort kills pre-handshake interactive-ui servers when shutdown does not free the port", async () => {
   let shutdowns = 0;
   let kills = 0;
   const portFreeResults = [false, true];
@@ -1259,7 +1259,7 @@ test("shutdownServerOnPort ignores unidentified health responders", async () => 
 
   assert.equal(shutdowns, 0);
   assert.equal(kills, 0);
-  assert.deepEqual(output, { server: { status: "not-lavish", port: 4387 } });
+  assert.deepEqual(output, { server: { status: "not-interactive-ui", port: 4387 } });
 });
 
 test("open can resume a session without opening another browser window", () => {
@@ -1286,7 +1286,7 @@ test("polling a file without an active session tells the agent to open it first"
   );
 });
 
-test("network fetch failures become structured Lavish server errors", async () => {
+test("network fetch failures become structured interactive-ui server errors", async () => {
   await assert.rejects(
     () => fetchJson("http://127.0.0.1:1/api/poll"),
     (error) => {

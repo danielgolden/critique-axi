@@ -127,7 +127,7 @@ test(
     const temp = await mkdtemp(path.join(tmpdir(), "iui-attach-e2e-"));
     const port = await freePort();
     const stateDir = path.join(temp, "state");
-    const lavishEnv = {
+    const iuiEnv = {
       INTERACTIVE_UI_PORT: String(port),
       INTERACTIVE_UI_STATE_DIR: stateDir,
       INTERACTIVE_UI_NO_OPEN: "1",
@@ -169,7 +169,7 @@ test(
     try {
       const artifact = path.join(temp, "attach.html");
       await writeFile(artifact, ARTIFACT_HTML);
-      const output = run(process.execPath, ["bin/interactive-ui.js", artifact, "--no-open"], lavishEnv);
+      const output = run(process.execPath, ["bin/interactive-ui.js", artifact, "--no-open"], iuiEnv);
       const url = output.match(/url:\s*"([^"]+)"/)?.[1];
       assert.ok(url, output);
       const key = new URL(url).pathname.split("/").pop();
@@ -211,14 +211,14 @@ test(
       const poll = run(
         process.execPath,
         ["bin/interactive-ui.js", "poll", artifact, "--timeout-ms", "20000"],
-        lavishEnv,
+        iuiEnv,
         65_000,
       );
       assert.match(poll, /status:\s*"?feedback/, poll);
       assert.match(poll, new RegExp(PNG_ID), `poll must deliver the attachment id:\n${poll}`);
       assert.match(poll, /attachments/, poll);
     } finally {
-      run(process.execPath, ["bin/interactive-ui.js", "stop", "--port", String(port)], lavishEnv, 15_000);
+      run(process.execPath, ["bin/interactive-ui.js", "stop", "--port", String(port)], iuiEnv, 15_000);
       run("chrome-devtools-axi", ["stop"], chromeEnv);
       await rm(temp, { recursive: true, force: true });
     }

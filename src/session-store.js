@@ -105,9 +105,9 @@ export class SessionStore {
   // resolver, unresolved attachments are dropped rather than trusted.
   async queuePrompts(key, payload, options = {}) {
     // The whole read -> resolve -> write path runs under the store's single lock so
-    // it is atomic against a concurrent poll's `takeFeedback` / `recordLayoutWarnings`
-    // (E1) AND against the sweeper's reference snapshot + delete and upload finalize,
-    // which the server runs under the same lock via `runExclusive` (D5).
+    // it is atomic against a concurrent poll's `takeFeedback` (E1) AND against the
+    // sweeper's reference snapshot + delete and upload finalize, which the server
+    // runs under the same lock via `runExclusive` (D5).
     return this.lock.runExclusive(() => this.#queuePromptsLocked(key, payload, options));
   }
 

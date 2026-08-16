@@ -185,15 +185,15 @@ test("artifact SDK script is valid JavaScript", () => {
   assert.doesNotThrow(() => new Function(js));
 });
 
-test("artifact SDK ignores Lavish-owned annotation UI", () => {
+test("artifact SDK ignores its own annotation UI", () => {
   const js = createSdkJs("abc");
 
-  assert.match(js, /function isLavishUi/);
+  assert.match(js, /function isInteractiveUiElement/);
   assert.match(js, /closest\(["']\[data-interactive-ui\]["']\)/);
   assert.match(js, /data-interactive-ui/);
 });
 
-test("artifact SDK isolates Lavish annotation UI in Shadow DOM", () => {
+test("artifact SDK isolates its own annotation UI in Shadow DOM", () => {
   const js = createSdkJs("abc");
 
   assert.match(js, /attachShadow\(\{\s*mode:\s*["']open["'],?\s*\}\)/);
@@ -294,9 +294,9 @@ test("the annotate switch exposes the mode toggle hotkey as a discoverable toolt
 test("artifact SDK lets marked feedback controls handle their own clicks", () => {
   const js = createSdkJs("abc");
 
-  assert.match(js, /function isLavishAction/);
+  assert.match(js, /function isInteractiveUiAction/);
   assert.match(js, /closest\(["']\[data-interactive-ui-action\]["']\)/);
-  assert.match(js, /isLavishAction\(event\.target\)/);
+  assert.match(js, /isInteractiveUiAction\(event\.target\)/);
   assert.match(
     js,
     /\[data-interactive-ui-action\],[^{}]*\[data-interactive-ui-action\] \*\{cursor:pointer!important\}/,
@@ -352,7 +352,7 @@ test("annotation card title renders selected tag as an html element name", () =>
   assert.match(js, /"Annotate &lt;" \+ c\.tag \+ "&gt;"/);
 });
 
-test("annotation card shadow styles use Lavish design-system variables", () => {
+test("annotation card shadow styles use the interactive-ui design-system variables", () => {
   const js = createSdkJs("abc");
 
   assert.match(js, /--ink-900:#0f1115/);
@@ -381,7 +381,7 @@ test("annotate switch shows a brass track and ink knob when enabled", async () =
   assert.match(js, /annotationSwitch\.setAttribute\("aria-pressed", String\(annotation\)\)/);
 });
 
-test("chrome declares the Lavish design-system tokens", async () => {
+test("chrome declares the interactive-ui design-system tokens", async () => {
   const css = await chromeCssSource();
 
   assert.match(css, /--ink-900:#0f1115/);
@@ -741,7 +741,7 @@ test("chrome remembers the artifact scroll position across reloads", async () =>
   assert.match(js, /x:\s*lastScroll\.x,\s*y:\s*lastScroll\.y/);
 });
 
-test("chrome ignores Lavish postMessages not sent by the artifact iframe", async () => {
+test("chrome ignores postMessages not sent by the artifact iframe", async () => {
   const js = await chromeClientSource();
 
   assert.match(js, /event\.source\s*!==\s*frame\.contentWindow/);
@@ -2887,11 +2887,11 @@ test("chrome adopts a favicon tag and tab title passed from the artifact", () =>
     '<link rel="icon" href="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'><text>🗂️</text></svg>">';
   const html = createChromeHtml(
     { key: "abc", target: "http://localhost:3000", entry_path: "/" },
-    { faviconTag, title: "Project Board · Lavish" },
+    { faviconTag, title: "Project Board · Demo" },
   );
 
   assert.ok(html.includes(faviconTag), "artifact favicon tag is injected verbatim");
-  assert.match(html, /<title>Project Board · Lavish<\/title>/);
+  assert.match(html, /<title>Project Board · Demo<\/title>/);
 });
 
 test("chrome tab title from the artifact is HTML-escaped", () => {

@@ -46,9 +46,9 @@ name: interactive-ui
 description: ${SKILL_DESCRIPTION}
 license: MIT
 metadata:
-  author: Kun Chen (kunchenguid)
-  argument-hint: <what the artifact should show>
-  hermes-tags: html, review, artifacts, visualization
+  author: Daniel Golden (danielgolden)
+  argument-hint: <the running dev server URL>
+  hermes-tags: ui, review, feedback, dev-server
   hermes-category: productivity
 ---
 

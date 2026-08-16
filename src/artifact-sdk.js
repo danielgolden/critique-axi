@@ -800,7 +800,8 @@ export function createArtifactSdk(
     if (range.collapsed || !text) return null;
 
     const ancestor = closestElement(range.commonAncestorContainer);
-    if (isLavishUi(ancestor) || isLavishAction(ancestor) || isInteractiveControl(ancestor)) return null;
+    if (isInteractiveUiElement(ancestor) || isInteractiveUiAction(ancestor) || isInteractiveControl(ancestor))
+      return null;
 
     const commonAncestorSelector = selector(ancestor);
     const target = {
@@ -823,11 +824,11 @@ export function createArtifactSdk(
     };
   }
 
-  function isLavishUi(el) {
+  function isInteractiveUiElement(el) {
     return !!(el && el.closest && el.closest("[data-interactive-ui]"));
   }
 
-  function isLavishAction(el) {
+  function isInteractiveUiAction(el) {
     return !!(el && el.closest && el.closest("[data-interactive-ui-action]"));
   }
 
@@ -940,7 +941,7 @@ export function createArtifactSdk(
     let truncated = false;
 
     function walk(el, depth) {
-      if (truncated || !(el instanceof Element) || depth > 6 || isLavishUi(el)) return;
+      if (truncated || !(el instanceof Element) || depth > 6 || isInteractiveUiElement(el)) return;
       if (count >= SNAPSHOT_NODE_BUDGET) {
         truncated = true;
         return;
@@ -964,7 +965,7 @@ export function createArtifactSdk(
   // viewer's network, not a defect in the artifact.
   function reportLocalAssetFailure(event) {
     const el = event.target;
-    if (!(el instanceof Element) || isLavishUi(el)) return;
+    if (!(el instanceof Element) || isInteractiveUiElement(el)) return;
     const tag = String(el.tagName || "").toLowerCase();
     if (!["img", "script", "link", "source", "video", "audio", "iframe"].includes(tag)) return;
     const raw = String(el.getAttribute("src") || el.getAttribute("href") || "");
@@ -1080,19 +1081,11 @@ export function createArtifactSdk(
     const rect = options.range ? options.range.getBoundingClientRect() : anchor.getBoundingClientRect();
     const card = document.createElement("div");
     card.className = "iui-annotation-card";
-    const nodeLabel = c.tag === "mermaid-node" ? c.target?.label || c.text || "" : "";
-    const heading =
-      c.tag === "text"
-        ? "Annotate text"
-        : c.tag === "mermaid-node"
-          ? "Annotate node" + (nodeLabel ? ": " + escapeAnnotationText(nodeLabel) : "")
-          : "Annotate &lt;" + c.tag + "&gt;";
+    const heading = c.tag === "text" ? "Annotate text" : "Annotate &lt;" + c.tag + "&gt;";
     const placeholder =
       c.tag === "text"
         ? "Tell the agent what to change about this text..."
-        : c.tag === "mermaid-node"
-          ? "Tell the agent what to change about this diagram node..."
-          : "Tell the agent what to change about this element...";
+        : "Tell the agent what to change about this element...";
     const sendNowHint = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? "⌘" : "Ctrl";
     card.innerHTML =
       '<div class="iui-heading">' +
@@ -1229,7 +1222,7 @@ export function createArtifactSdk(
         if (queued && sendNow) sendQueuedPrompts();
       }
     });
-    // Unsent annotation text is review context Lavish owns, so it is reported to the chrome and
+    // Unsent annotation text is review context interactive-ui owns, so it is reported to the chrome and
     // replayed after a live reload.
     textarea.addEventListener("input", scheduleReviewStateReport);
     if (typeof options.restoreText === "string") {
@@ -1279,7 +1272,7 @@ export function createArtifactSdk(
     if (msg.type === "iui:revealElement") revealElement(msg.selector);
   });
 
-  // Bring a warning's element into view and flash it. The marker is Lavish UI, so it is excluded
+  // Bring a warning's element into view and flash it. The marker is interactive-ui's own UI, so it is excluded
   // from the layout audit and never becomes a finding of its own.
   function revealElement(selector) {
     const target = selector === "html" ? document.documentElement : safeQuerySelector(selector);
@@ -1332,8 +1325,8 @@ export function createArtifactSdk(
     (event) => {
       if (
         !annotationMode ||
-        isLavishUi(event.target) ||
-        isLavishAction(event.target) ||
+        isInteractiveUiElement(event.target) ||
+        isInteractiveUiAction(event.target) ||
         isInteractiveControl(event.target)
       )
         return;
@@ -1362,8 +1355,8 @@ export function createArtifactSdk(
     (event) => {
       if (
         !annotationMode ||
-        isLavishUi(event.target) ||
-        isLavishAction(event.target) ||
+        isInteractiveUiElement(event.target) ||
+        isInteractiveUiAction(event.target) ||
         isInteractiveControl(event.target)
       )
         return;
@@ -1382,8 +1375,8 @@ export function createArtifactSdk(
     (event) => {
       if (
         !annotationMode ||
-        isLavishUi(event.target) ||
-        isLavishAction(event.target) ||
+        isInteractiveUiElement(event.target) ||
+        isInteractiveUiAction(event.target) ||
         isInteractiveControl(event.target)
       )
         return;

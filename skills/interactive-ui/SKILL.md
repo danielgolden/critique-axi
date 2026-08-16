@@ -3,9 +3,9 @@ name: interactive-ui
 description: Open the UI of a running dev server in a browser review surface so the user can annotate elements and selected text, queue feedback, and send it back, using the interactive-ui CLI. Use when the user wants to visually review, annotate, or give feedback on the app you're building together.
 license: MIT
 metadata:
-  author: Kun Chen (kunchenguid)
-  argument-hint: <what the artifact should show>
-  hermes-tags: html, review, artifacts, visualization
+  author: Daniel Golden (danielgolden)
+  argument-hint: <the running dev server URL>
+  hermes-tags: ui, review, feedback, dev-server
   hermes-category: productivity
 ---
 

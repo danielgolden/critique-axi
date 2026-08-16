@@ -102,7 +102,7 @@ let workingBubble = null;
 let submitQueuedPromise = null;
 let submitQueuedAgain = false;
 let lastScroll = { x: 0, y: 0 };
-// In-iframe review context (an open annotation card's unsent text, Lavish-owned question
+// In-iframe review context (an open annotation card's unsent text, interactive-ui-owned question
 // answers). The sandbox means the chrome cannot read it back after a reload, so the SDK reports
 // it as it changes and the chrome replays it once the new document is up.
 let lastReviewState = null;
@@ -651,7 +651,7 @@ async function replaceArtifactFrame() {
   // The iframe is sandboxed, so reload by resetting the iframe URL from chrome.
   if (!artifactSrc) {
     const currentSrc = frame.src || "about:blank";
-    frame.src = currentSrc + (currentSrc.includes("?") ? "&" : "?") + "lavish_reload=" + Date.now();
+    frame.src = currentSrc + (currentSrc.includes("?") ? "&" : "?") + "iui_reload=" + Date.now();
     return true;
   }
   const requestSequence = ++artifactLoadRequestSequence;

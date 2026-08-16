@@ -26,9 +26,9 @@ test("createSkillMarkdown emits Hermes Agent metadata as string-valued frontmatt
   const { frontmatter } = parseSkillFrontmatter(createSkillMarkdown());
 
   assert.deepEqual(frontmatter.metadata, {
-    author: "Kun Chen (kunchenguid)",
-    "argument-hint": "<what the artifact should show>",
-    "hermes-tags": "html, review, artifacts, visualization",
+    author: "Daniel Golden (danielgolden)",
+    "argument-hint": "<the running dev server URL>",
+    "hermes-tags": "ui, review, feedback, dev-server",
     "hermes-category": "productivity",
   });
   assert.equal(frontmatter.version, undefined, "version is omitted to avoid release churn");

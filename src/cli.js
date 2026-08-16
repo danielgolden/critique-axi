@@ -398,7 +398,7 @@ async function endCommand(args) {
   return { session: { url: origin, status: response.status || "ended" } };
 }
 
-// Explicitly shut down the running Lavish Editor server. Unlike `end` (which closes a single
+// Explicitly shut down the running interactive-ui server. Unlike `end` (which closes a single
 // session), this stops the background process so it stops dangling between sessions.
 export async function stopCommand(args) {
   const port = Number(flagValue(args, "--port") || defaultPort());
@@ -423,7 +423,7 @@ export async function shutdownServerOnPort(
     return { server: { status: "not-running", port } };
   }
   if (!(await canControlServerOnPort(port, health, processMatchesInteractiveUi))) {
-    return { server: { status: "not-lavish", port } };
+    return { server: { status: "not-interactive-ui", port } };
   }
   await shutdownRequester(baseUrl);
   let freed = await portFreeWaiter(baseUrl, 3000);
@@ -817,7 +817,7 @@ async function ensureServer({ forceRestart = false } = {}) {
   }
   if (existing) {
     if (!(await canControlServerOnPort(port, existing, processOnPortMatchesInteractiveUi))) {
-      throw new AxiError(`Port ${port} is occupied by a non-Lavish server`, "SERVER_ERROR", [
+      throw new AxiError(`Port ${port} is occupied by a server that is not interactive-ui`, "SERVER_ERROR", [
         `Stop the process using port ${port}, or set INTERACTIVE_UI_PORT to another port`,
       ]);
     }
@@ -844,7 +844,7 @@ async function ensureServer({ forceRestart = false } = {}) {
     }
     await delay(100);
   }
-  throw new AxiError("Lavish Editor server did not start", "SERVER_ERROR", [
+  throw new AxiError("interactive-ui server did not start", "SERVER_ERROR", [
     `Run \`interactive-ui server --port ${port}\` to inspect server startup`,
   ]);
 }
@@ -1008,7 +1008,7 @@ export async function fetchJson(url, { retries = 0, retryDelayMs = 250 } = {}) {
 
   if (!response) throw serverConnectionError();
   if (!response.ok) {
-    throw new AxiError(`Lavish Editor request failed: ${response.status}`, "SERVER_ERROR");
+    throw new AxiError(`interactive-ui request failed: ${response.status}`, "SERVER_ERROR");
   }
   try {
     return await response.json();
@@ -1029,7 +1029,7 @@ async function postJson(url, body) {
     throw serverConnectionError();
   }
   if (!response.ok) {
-    throw new AxiError(`Lavish Editor request failed: ${response.status}`, "SERVER_ERROR");
+    throw new AxiError(`interactive-ui request failed: ${response.status}`, "SERVER_ERROR");
   }
   return response.json();
 }

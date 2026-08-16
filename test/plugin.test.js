@@ -48,7 +48,7 @@ const ALLOWED_MANIFEST_FIELDS = [
 ];
 const MANIFEST_NAME_PATTERN = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
-function tempDir(prefix = "lavish-plugin-") {
+function tempDir(prefix = "iui-plugin-") {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
   test.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -58,7 +58,7 @@ function tempDir(prefix = "lavish-plugin-") {
 // the tests that assert on a *real* on-disk link skip there rather than failing. The
 // link-creation logic itself stays covered everywhere through injected operations.
 const symlinkSupport = (() => {
-  const probe = mkdtempSync(path.join(os.tmpdir(), "lavish-symlink-probe-"));
+  const probe = mkdtempSync(path.join(os.tmpdir(), "iui-symlink-probe-"));
   try {
     symlinkSync(path.join(probe, "target"), path.join(probe, "link"));
     return { supported: true, skip: false };
@@ -349,7 +349,7 @@ test("client config locations follow each platform's convention", () => {
 });
 
 test("plugin client launch preserves Windows batch arguments", { skip: process.platform !== "win32" }, async () => {
-  const dir = tempDir("lavish plugin client ");
+  const dir = tempDir("iui plugin client ");
   const script = path.join(dir, "copilot-stub.cjs");
   const launcher = path.join(dir, "copilot.cmd");
   const output = path.join(dir, "received.json");

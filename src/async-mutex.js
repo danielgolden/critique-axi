@@ -1,7 +1,7 @@
 // A minimal promise-chain mutex. `SessionStore` owns one instance and serializes
 // TWO overlapping classes of race across async boundaries under it:
 //   1. State consistency: every `state.json` read-modify-write (queuePrompts,
-//      takeFeedback, recordLayoutWarnings, upsertSession, endSession, addAgentReply).
+//      takeFeedback, upsertSession, endSession, addAgentReply).
 //      A read that awaits before writing could otherwise lose a concurrent mutator's
 //      write - a poll's takeFeedback clearing prompts while queuePrompts holds a
 //      stale pre-resolve snapshot, which then writes the snapshot back (E1).

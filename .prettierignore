@@ -1,11 +1,7 @@
 dist
 node_modules
-.lavish
-.lavish-axi
-.no-mistakes
-lavish-code-review.html
+.interactive-ui
 package-lock.json
 CHANGELOG.md
 plugin.json
-.agents
 .claude/settings.local.json
