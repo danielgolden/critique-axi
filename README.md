@@ -35,7 +35,7 @@ npx skills add danielgolden/critique-axi --skill critique
 ```
 
 That is the entire setup - no npm install needed.
-The skill teaches your agent to run critique-axi through `npx -y critique-axi`, so the CLI comes along on demand.
+The skill teaches your agent to run critique-axi through `npx -y github:danielgolden/critique-axi`, so the CLI comes along on demand.
 In restricted subprocess sandboxes, CI, or agent harnesses where `npx -y` exits opaquely, the skill also documents direct installed-copy fallbacks through the local or global npm install path.
 Its frontmatter also includes Hermes Agent metadata, so Hermes-compatible harnesses can categorize and surface it as a first-class productivity skill.
 
@@ -59,7 +59,7 @@ critique-axi is an AXI, so any capable agent can run the CLI directly with nothi
 Just tell your agent:
 
 ```
-My dev server is running at http://localhost:3000 - use `npx -y critique-axi` to open it so I can give you feedback.
+My dev server is running at http://localhost:3000 - use `npx -y github:danielgolden/critique-axi` to open it so I can give you feedback.
 ```
 
 ### Session hook
@@ -68,7 +68,7 @@ Want critique-axi's ambient context - including your live open sessions - fed in
 Install the CLI globally and opt into the hook:
 
 ```sh
-npm install -g critique-axi
+npm install -g github:danielgolden/critique-axi
 critique-axi setup hooks
 ```
 
@@ -83,7 +83,7 @@ critique-axi also ships as an [Agent Plugin](https://agent-plugins.org) - the ve
 **No marketplace is involved.** The installed npm package _is_ the plugin: `plugin.json` sits at the package root next to the `skills/` directory, so whatever `npm install` already put on disk is a complete, conformant plugin. Install the CLI, then register it:
 
 ```sh
-npm install -g critique-axi
+npm install -g github:danielgolden/critique-axi
 critique-axi setup plugin
 ```
 
@@ -193,6 +193,8 @@ pnpm link
 | `critique-axi setup hooks`  | Install or repair optional SessionStart hooks for Claude Code, Codex, OpenCode, and GitHub Copilot CLI; restart the agent session afterward.                                                                                                      |
 | `critique-axi setup plugin` | Register the installed package as an [Agent Plugin](https://agent-plugins.org) in VS Code, Cursor, and GitHub Copilot CLI; opt-in, idempotent, no marketplace involved. Reload each client afterward.                                             |
 | `critique-axi server`       | Run the local critique-axi server.                                                                                                                                                                                                                |
+
+> **Note:** `critique-axi update` checks npm for a published release. Until `critique-axi` is published to npm, it will report no update available; reinstall from GitHub to get the latest instead.
 
 ### Flags
 

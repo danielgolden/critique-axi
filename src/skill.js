@@ -12,7 +12,7 @@ function bullets(items) {
 }
 
 function skillCommandText(text) {
-  return text.replaceAll("`critique-axi", "`npx -y critique-axi");
+  return text.replaceAll("`critique-axi", "`npx -y github:danielgolden/critique-axi");
 }
 
 // Agent Skills allows only these top-level frontmatter keys; the reference validator
@@ -56,9 +56,9 @@ metadata:
 
 ${skillCommandText(home.description)}
 
-You do not need critique-axi installed globally - invoke it with \`npx -y critique-axi <url>\`.
-If critique-axi output shows a follow-up command starting with \`critique-axi\`, run it as \`npx -y critique-axi ...\` instead.
-In restricted subprocess sandboxes, CI, or agent harnesses where \`npx -y\` exits opaquely (for example with status 216), use an already-installed copy directly: \`node "$(npm root)/critique-axi/dist/cli.mjs" <url>\` for a local install, \`node "$(npm root -g)/critique-axi/dist/cli.mjs" <url>\` for a global install, or the bare \`critique-axi <url>\` bin after installing once.
+You do not need critique-axi installed globally - invoke it with \`npx -y github:danielgolden/critique-axi <url>\`.
+If critique-axi output shows a follow-up command starting with \`critique-axi\`, run it as \`npx -y github:danielgolden/critique-axi ...\` instead.
+In restricted subprocess sandboxes, CI, or agent harnesses where \`npx -y\` exits opaquely (for example with status 216), install once from GitHub (\`npm install github:danielgolden/critique-axi\`) and use the installed copy directly: \`node "$(npm root)/critique-axi/dist/cli.mjs" <url>\` for a local install, \`node "$(npm root -g)/critique-axi/dist/cli.mjs" <url>\` for a global install, or the bare \`critique-axi <url>\` bin after installing once.
 
 ## Request
 
@@ -73,15 +73,15 @@ ${home.help[home.help.length - 1]}
 
 ## Workflow
 
-1. Run \`npx -y critique-axi <url>\` (e.g. \`npx -y critique-axi http://localhost:3000\`) to open or resume a review session in the browser.
-2. Run \`npx -y critique-axi poll <url>\` to long-poll for the user's annotations and queued prompts.
+1. Run \`npx -y github:danielgolden/critique-axi <url>\` (e.g. \`npx -y github:danielgolden/critique-axi http://localhost:3000\`) to open or resume a review session in the browser.
+2. Run \`npx -y github:danielgolden/critique-axi poll <url>\` to long-poll for the user's annotations and queued prompts.
    On the first poll, prefer \`--agent-reply "<one-line summary of what to review first>"\` so the conversation panel opens with context.
    The only response that arrives without user action is \`artifact_failures\`, when the review surface itself is unusable.
    The poll stays silent until the user acts - leave it running, never kill it.
 ${POLL_WAKE_PATH_RULES.map((rule) => `   ${skillCommandText(rule)}`).join("\n")}
 3. If poll returns feedback, edit the app's source - whatever file renders the annotated element - and let your dev server's own hot-reload update the view.
 4. Apply the feedback, then poll again with \`--agent-reply "<message>"\` to reply in the browser and keep the loop going under the same foreground-or-verified-wake-path rule.
-5. Run \`npx -y critique-axi end <url>\` when the review is finished.
+5. Run \`npx -y github:danielgolden/critique-axi end <url>\` when the review is finished.
 6. ${POLL_SEND_AND_END_RULE} Deliver any remaining updates directly in this conversation.
 
 ## Commands & rules

@@ -11,7 +11,7 @@ import {
 } from "../src/skill.js";
 
 function skillCommandText(text) {
-  return text.replaceAll("`critique-axi", "`npx -y critique-axi");
+  return text.replaceAll("`critique-axi", "`npx -y github:danielgolden/critique-axi");
 }
 
 test("createSkillMarkdown emits valid frontmatter naming the critique skill", () => {
@@ -139,9 +139,9 @@ test("createSkillMarkdown omits setup guidance", () => {
 test("createSkillMarkdown uses non-interactive npx commands", () => {
   const md = createSkillMarkdown();
 
-  assert.match(md, /`npx -y critique-axi <url>`/);
+  assert.match(md, /`npx -y github:danielgolden\/critique-axi <url>`/);
   assert.match(md, /If critique-axi output shows a follow-up command starting with `critique-axi`/);
-  assert.match(md, /run it as `npx -y critique-axi/);
+  assert.match(md, /run it as `npx -y github:danielgolden\/critique-axi/);
   assert.doesNotMatch(md, /`npx critique-axi/);
   assert.doesNotMatch(md, /Run `critique-axi/);
 });
