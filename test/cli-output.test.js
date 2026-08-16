@@ -405,6 +405,41 @@ test("feedback without attachments does not mention image attachments", () => {
   assert.doesNotMatch(output.next_step, /image attachments/);
 });
 
+test("feedback with a React source hint tells the agent to use it directly", () => {
+  const output = createPollOutput({
+    file: "/tmp/report.html",
+    response: {
+      status: "feedback",
+      dom_snapshot: "",
+      prompts: [
+        {
+          uid: "1",
+          prompt: "Make this bigger",
+          selector: "button",
+          tag: "button",
+          text: "Submit",
+          source: { componentName: "SubmitButton", file: "src/Form.tsx", line: 42 },
+        },
+      ],
+    },
+  });
+
+  assert.match(output.next_step, /`source` field/);
+  assert.match(output.next_step, /file:line/);
+});
+
+test("feedback without a source hint does not mention it", () => {
+  const output = createPollOutput({
+    file: "/tmp/report.html",
+    response: {
+      status: "feedback",
+      dom_snapshot: "",
+      prompts: [{ uid: "1", prompt: "Tweak this", selector: "h1", tag: "h1", text: "" }],
+    },
+  });
+  assert.doesNotMatch(output.next_step, /`source` field/);
+});
+
 test("a poll reporting the session ended by the user tells the agent to stop and not reopen", () => {
   const output = createPollOutput({
     file: "/tmp/report.html",

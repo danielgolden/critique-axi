@@ -341,6 +341,9 @@ function createFeedbackNextStep(file, artifactFailures, sessionEnded, endedBy, p
   const attachmentNote = prompts.some((prompt) => Array.isArray(prompt?.attachments) && prompt.attachments.length)
     ? `Some prompts carry image attachments the user added: each is an object in the prompt's \`attachments\` array with an absolute local \`path\` (plus id, mime, and dimensions). Open those image files to see what the user is referring to. `
     : "";
+  const sourceNote = prompts.some((prompt) => prompt?.source && (prompt.source.file || prompt.source.componentName))
+    ? `Some prompts carry a best-effort \`source\` field (component name and/or file:line) identifying exactly where in the app's source the annotated element renders - when present, use it directly instead of guessing from the selector. `
+    : "";
   if (sessionEnded) {
     const failureNote =
       count > 0
@@ -353,15 +356,15 @@ function createFeedbackNextStep(file, artifactFailures, sessionEnded, endedBy, p
         count > 0
           ? ""
           : ` Only run \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
-      return `${failureNote}${attachmentNote}This was the last feedback before the user ended the session. Stop polling ${file} and do not reopen it - deliver any remaining updates directly in this conversation instead.${reopenNote}`;
+      return `${failureNote}${attachmentNote}${sourceNote}This was the last feedback before the user ended the session. Stop polling ${file} and do not reopen it - deliver any remaining updates directly in this conversation instead.${reopenNote}`;
     }
-    return `${failureNote}${attachmentNote}This was the last feedback before the session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
+    return `${failureNote}${attachmentNote}${sourceNote}This was the last feedback before the session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
   }
   const prefix =
     count > 0
       ? artifactFailuresPrefix(file, artifactFailures)
       : `Apply the requested changes to the app's source - edit whatever file renders the annotated element. Never edit the served HTML directly; there is no file to edit here, only the running app. Your dev server's own hot-reload will update the review view automatically once you save. `;
-  return `${prefix}${attachmentNote}Do not respond to the user just yet. Now you must run \`interactive-ui poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms unless the user ended the session. The poll waits silently until the user sends more feedback or ends the session - never kill it. ${pollExecutionGuidance({ agent })}`;
+  return `${prefix}${attachmentNote}${sourceNote}Do not respond to the user just yet. Now you must run \`interactive-ui poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms unless the user ended the session. The poll waits silently until the user sends more feedback or ends the session - never kill it. ${pollExecutionGuidance({ agent })}`;
 }
 
 // The narrow fatal path. Ordinary layout findings never reach the poll: they wait in the user's

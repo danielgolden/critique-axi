@@ -98,6 +98,74 @@ test("queued text selection prompts preserve range anchors", async () => {
   }
 });
 
+test("a queued prompt's best-effort React source hint passes through", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
+  try {
+    const stateFile = path.join(dir, "state.json");
+    const store = new SessionStore(stateFile);
+    const session = await store.upsertSession("http://localhost:5173", "/", "http://localhost:4387/session/test");
+    const source = {
+      componentName: "SubmitButton",
+      owners: ["Form", "App"],
+      file: "src/Form.tsx",
+      line: 42,
+      column: 7,
+    };
+
+    await store.queuePrompts(session.key, {
+      prompts: [{ uid: "1", prompt: "Make this bigger", selector: "button", tag: "button", text: "Submit", source }],
+    });
+
+    const result = feedbackResult(await store.takeFeedback(session.key));
+    assert.deepEqual(result.prompts[0].source, source);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a malformed source is dropped, not the whole prompt", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
+  try {
+    const stateFile = path.join(dir, "state.json");
+    const store = new SessionStore(stateFile);
+    const session = await store.upsertSession("http://localhost:5173", "/", "http://localhost:4387/session/test");
+
+    await store.queuePrompts(session.key, {
+      prompts: [
+        { uid: "1", prompt: "Fix this", selector: "button", tag: "button", text: "Submit", source: "not-an-object" },
+        { uid: "2", prompt: "Fix this too", selector: "a", tag: "a", text: "Link", source: { line: "not-a-number" } },
+      ],
+    });
+
+    const result = feedbackResult(await store.takeFeedback(session.key));
+    assert.equal(result.prompts.length, 2);
+    assert.equal("source" in result.prompts[0], false);
+    assert.equal("source" in result.prompts[1], false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("source owners and file are capped defensively", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
+  try {
+    const stateFile = path.join(dir, "state.json");
+    const store = new SessionStore(stateFile);
+    const session = await store.upsertSession("http://localhost:5173", "/", "http://localhost:4387/session/test");
+    const source = { owners: ["A", "B", "C", "D", "E"], file: "x".repeat(1000) };
+
+    await store.queuePrompts(session.key, {
+      prompts: [{ uid: "1", prompt: "Fix this", selector: "div", tag: "div", text: "", source }],
+    });
+
+    const result = feedbackResult(await store.takeFeedback(session.key));
+    assert.equal(result.prompts[0].source.owners.length, 3);
+    assert.equal(result.prompts[0].source.file.length, 500);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a retried begin request reuses the same load epoch", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-store-"));
   try {

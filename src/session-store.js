@@ -491,6 +491,8 @@ function normalizePrompt(prompt) {
   };
   const target = normalizeTarget(prompt.target);
   if (target) normalized.target = target;
+  const source = normalizeSource(prompt.source);
+  if (source) normalized.source = source;
   const { refs, malformed } = normalizeAttachmentRefs(prompt.attachments);
   if (refs.length > 0) normalized.attachments = refs;
   return { prompt: normalized, malformed };
@@ -634,4 +636,26 @@ function normalizeTarget(target) {
   if (!target || typeof target !== "object" || Array.isArray(target)) return null;
   // text-range and any other/legacy target shapes pass through unchanged.
   return JSON.parse(JSON.stringify(target));
+}
+
+// Best-effort React source-location hint (see artifact-sdk.js's `detectSource`). Unlike
+// `target`, this has a known fixed shape, so a malformed value is dropped field-by-field down
+// to nothing (never the whole prompt) rather than passed through - it arrives over the same
+// untrusted `/prompts` POST as everything else, and it is purely informational for the agent.
+function normalizeSource(source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+  const normalized = {};
+  if (typeof source.componentName === "string" && source.componentName) {
+    normalized.componentName = source.componentName.slice(0, 200);
+  }
+  if (Array.isArray(source.owners)) {
+    const owners = source.owners.filter((name) => typeof name === "string" && name).slice(0, 3);
+    if (owners.length) normalized.owners = owners.map((name) => name.slice(0, 200));
+  }
+  if (typeof source.file === "string" && source.file) {
+    normalized.file = source.file.slice(0, 500);
+  }
+  if (Number.isFinite(source.line)) normalized.line = Math.trunc(source.line);
+  if (Number.isFinite(source.column)) normalized.column = Math.trunc(source.column);
+  return Object.keys(normalized).length ? normalized : null;
 }

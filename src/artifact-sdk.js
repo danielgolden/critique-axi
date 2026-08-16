@@ -635,13 +635,130 @@ export function createArtifactSdk(
     return parts.join(" > ");
   }
 
-  function context(el) {
-    return {
+  // Best-effort React dev-mode source lookup for the annotated element. Never throws - any
+  // failure (non-React app, production React with fibers stripped, an unrecognized internal
+  // shape) just means no `source` field on the context, which is always a valid degrade to
+  // selector-only annotation.
+  function detectSource(el) {
+    try {
+      if (!el || el.nodeType !== 1) return null;
+
+      let fiber = null;
+      for (const key of Object.keys(el)) {
+        if (key.indexOf("__reactFiber$") === 0 || key.indexOf("__reactInternalInstance$") === 0) {
+          fiber = el[key];
+          break;
+        }
+      }
+
+      if (fiber) {
+        const componentNameOf = (f) => {
+          if (!f || !f.type) return null;
+          if (typeof f.type === "string") return null;
+          return f.type.displayName || f.type.name || null;
+        };
+
+        // The clicked node's own fiber is usually a host (DOM) fiber - its `type` is just the
+        // tag string. Walk up to the nearest fiber whose `type` is an actual function/class
+        // component for a useful name.
+        let nameFiber = fiber;
+        let hops = 0;
+        while (nameFiber && !componentNameOf(nameFiber) && hops < 6) {
+          nameFiber = nameFiber.return;
+          hops += 1;
+        }
+
+        const result = {};
+        const primaryName = componentNameOf(nameFiber);
+        if (primaryName) result.componentName = String(primaryName);
+
+        // React <=18 dev keeps `_debugSource` {fileName, lineNumber, columnNumber} directly on
+        // the host fiber. React 19 dev may have stripped it there, so also walk the owner chain
+        // (`_debugOwner`, falling back to `.return`) collecting component names and taking the
+        // first source location any owner still carries.
+        let debugSource = fiber._debugSource || null;
+        const owners = [];
+        let ownerFiber = fiber._debugOwner || nameFiber;
+        let ownerHops = 0;
+        while (ownerFiber && ownerHops < 8 && (owners.length < 3 || !debugSource)) {
+          const ownerName = componentNameOf(ownerFiber);
+          if (ownerName && owners.indexOf(ownerName) === -1 && owners.length < 3) owners.push(String(ownerName));
+          if (!debugSource && ownerFiber._debugSource) debugSource = ownerFiber._debugSource;
+          if (!debugSource && ownerFiber._debugStack) {
+            const parsed = parseReactDebugStack(ownerFiber._debugStack);
+            if (parsed) debugSource = parsed;
+          }
+          ownerFiber = ownerFiber._debugOwner || ownerFiber.return;
+          ownerHops += 1;
+        }
+        if (owners.length) result.owners = owners;
+
+        if (debugSource) {
+          if (debugSource.fileName) result.file = String(debugSource.fileName).slice(0, 500);
+          if (Number.isFinite(debugSource.lineNumber)) result.line = debugSource.lineNumber;
+          if (Number.isFinite(debugSource.columnNumber)) result.column = debugSource.columnNumber;
+        }
+
+        if (result.componentName || result.owners || result.file) return result;
+      }
+
+      // Non-React fallback: some Vite/babel source-location plugins stamp a data attribute
+      // directly on (or on an ancestor of) the element.
+      const tagged = el.closest && el.closest("[data-inspector-line],[data-source-loc],[data-loc]");
+      if (tagged) {
+        const raw =
+          tagged.getAttribute("data-inspector-line") ||
+          tagged.getAttribute("data-source-loc") ||
+          tagged.getAttribute("data-loc");
+        if (raw) {
+          const match = String(raw).match(/^(.*?):(\d+)(?::(\d+))?$/);
+          if (match) {
+            const result = { file: match[1].slice(0, 500) };
+            if (match[2]) result.line = Number(match[2]);
+            if (match[3]) result.column = Number(match[3]);
+            return result;
+          }
+          return { file: String(raw).slice(0, 500) };
+        }
+      }
+
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Best-effort parse of a React 19 dev `_debugStack` (an Error-like object or string) for the
+  // first frame that looks like application source, skipping React/bundler internals.
+  function parseReactDebugStack(stack) {
+    try {
+      const text = typeof stack === "string" ? stack : String((stack && stack.stack) || "");
+      for (const line of text.split("\n")) {
+        if (/node_modules|react-dom|react\.development|react\.production/i.test(line)) continue;
+        const match = line.match(/([^\s()@]+\.[jt]sx?):(\d+):(\d+)/);
+        if (match) return { fileName: match[1], lineNumber: Number(match[2]), columnNumber: Number(match[3]) };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // `detectSource` walks fiber internals and is only worth the cost for the one element the
+  // user actually annotated - `opts.detectSource` defaults off so `snapshot()`'s whole-tree walk
+  // (up to SNAPSHOT_NODE_BUDGET nodes) never pays it.
+  function context(el, opts = {}) {
+    const base = {
       uid: uid(el),
       selector: selector(el),
       tag: (el.tagName || "").toLowerCase(),
       text: (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 240),
     };
+    if (opts.detectSource) {
+      const source = detectSource(el);
+      if (source) base.source = source;
+    }
+    return base;
   }
 
   function annotationTargetEl(el) {
@@ -768,7 +885,7 @@ export function createArtifactSdk(
 
   function queuePrompt(prompt, options = {}) {
     const originElement = options.element || document.activeElement || document.body;
-    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, attachments?: Array<{ id: string, name?: string }>, _iuiQueueKey?: string }} */
+    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, source?: unknown, attachments?: Array<{ id: string, name?: string }>, _iuiQueueKey?: string }} */
     const item = {
       ...context(originElement),
       prompt: String(prompt || ""),
@@ -781,6 +898,11 @@ export function createArtifactSdk(
     if (options.tag) item.tag = String(options.tag);
     if (options.text) item.text = String(options.text);
     if (options.target) item.target = options.target;
+    // `context(originElement)` above ran on the wrong element for source purposes
+    // (document.activeElement/body, not what was actually annotated) - the caller's own
+    // `c.source` from the real `context(target, { detectSource: true })` call must win here
+    // exactly like uid/selector/tag/text/target do.
+    if (options.source) item.source = options.source;
     if (options.data) item.prompt += "\n\nContext data:\n" + JSON.stringify(options.data, null, 2);
     // Attach only the client-controllable fields (server-vetted id + display name);
     // the chrome forwards these and the server re-resolves each id (see queuePrompts).
@@ -944,7 +1066,7 @@ export function createArtifactSdk(
     const root = ensureShadow();
     closeCard();
 
-    const c = options.context || context(target);
+    const c = options.context || context(target, { detectSource: true });
     activeCardContext = c;
     let anchor = target;
     if (options.range) {
