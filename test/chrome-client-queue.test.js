@@ -455,7 +455,7 @@ test("stale re-handshake responses cannot overwrite a newer load", async () => {
   });
 
   await flushPromises();
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   await flushPromises();
 
@@ -659,7 +659,7 @@ test("a failed begin-load keeps the previous frame until a retry succeeds", asyn
     { ok: false, status: 503 },
     { ok: true, json: async () => ({ artifact_revision: 2, artifact_load_token: "retry-load" }) },
   );
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   assert.equal(chrome.frame.src, previousSrc);
 
@@ -687,7 +687,7 @@ test("exhausted begin-load retries preserve the previous frame without waking th
   const previousSrc = chrome.frame.src;
   const previousToken = chrome.artifactLoadToken();
   beginLoadResponses.push({ ok: false, status: 503 }, { ok: false, status: 503 }, { ok: false, status: 503 });
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   chrome.runTimers(100);
   await flushPromises();
@@ -712,7 +712,7 @@ test("a current load token accepts artifact messages before the frame load event
     },
   });
 
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   const currentToken = chrome.artifactLoadToken();
   chrome.sendFrameMessage({
@@ -737,7 +737,7 @@ test("stale artifact messages are ignored until the current frame load", async (
   });
 
   const oldToken = chrome.artifactLoadToken();
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   chrome.sendFrameMessage({
     artifact_load_token: oldToken,
@@ -774,31 +774,28 @@ test("stale artifact messages are ignored until the current frame load", async (
   assert.equal(posts.filter((post) => post.url === "/api/abc/artifact-failures").length, 1);
 });
 
-test("a stale artifact probe cannot report failure after a reload", async () => {
+test("a stale upstream-health check cannot report failure after a reload", async () => {
   const posts = [];
   /** @type {(() => void) | undefined} */
   let releaseProbe;
   const chrome = await createChromeHarness({
-    artifactSrc: "/artifact/abc/index.html",
+    artifactSrc: "http://127.0.0.1:41000/",
     fetchImpl: (url, init = {}) => {
       posts.push({ url, body: init.body ? JSON.parse(init.body) : null });
-      if (String(url).includes("/artifact/abc/index.html?") && String(url).includes("probe=1")) {
+      if (String(url).includes("/api/abc/upstream-health")) {
         return new Promise((resolve) => {
-          releaseProbe = () => resolve({ ok: false, status: 503 });
+          releaseProbe = () => resolve({ ok: true, json: async () => ({ reachable: false, status: null }) });
         });
       }
       return Promise.resolve({ ok: true, json: async () => ({}) });
     },
   });
 
-  chrome.runTimers(8000);
+  chrome.runTimers(30000);
   await flushPromises();
-  assert.equal(
-    posts.filter((post) => post.url.includes("/artifact/abc/index.html?") && post.url.includes("probe=1")).length,
-    1,
-  );
+  assert.equal(posts.filter((post) => post.url.includes("/api/abc/upstream-health")).length, 1);
 
-  chrome.eventSource().listeners.get("reload")();
+  chrome.element("reloadArtifact").click();
   await flushPromises();
   assert.ok(releaseProbe);
   releaseProbe();
@@ -1024,54 +1021,74 @@ test("chrome client ignores annotation mode toggles after the session ends", asy
   assert.equal(chrome.postedToFrame.length, afterEndPostCount);
 });
 
-test("a silent artifact is probed for a fatal failure, and a talking one is not", async () => {
+test("a silent dev server is probed via upstream-health for a fatal failure, and a talking one is not", async () => {
   const posts = [];
   const chrome = await createChromeHarness({
-    artifactSrc: "/artifact/abc/index.html",
+    artifactSrc: "http://127.0.0.1:41000/",
     fetchImpl: async (url, init) => {
       posts.push({ url, body: init && init.body ? JSON.parse(init.body) : null });
-      if (String(url).includes("/artifact/abc/index.html?") && String(url).includes("probe=1"))
-        return { ok: false, status: 404, json: async () => ({}) };
+      if (String(url).includes("/api/abc/upstream-health"))
+        return { ok: true, json: async () => ({ reachable: false, status: null, target: "http://127.0.0.1:41000" }) };
       return { ok: true, json: async () => ({}) };
     },
   });
 
   chrome.element("artifact").dispatch("load");
-  chrome.runTimers(8000);
+  chrome.runTimers(30000);
   await flushPromises();
   await flushPromises();
 
   const failure = posts.find((post) => post.url === "/api/abc/artifact-failures");
-  assert.equal(failure.body.failures[0].kind, "artifact-unavailable");
-  assert.match(failure.body.failures[0].detail, /HTTP 404/);
+  assert.equal(failure.body.failures[0].kind, "dev-server-unreachable");
+  assert.match(failure.body.failures[0].detail, /127\.0\.0\.1:41000/);
 });
 
-test("an artifact that reports diagnostics is never probed as unavailable", async () => {
+test("a reachable-but-slow dev server is never reported as a fatal failure", async () => {
   const posts = [];
   const chrome = await createChromeHarness({
-    artifactSrc: "/artifact/abc/index.html",
+    artifactSrc: "http://127.0.0.1:41000/",
     fetchImpl: async (url, init) => {
       posts.push({ url, body: init && init.body ? JSON.parse(init.body) : null });
-      return { ok: true, json: async () => ({ warnings: [] }) };
+      if (String(url).includes("/api/abc/upstream-health"))
+        return { ok: true, json: async () => ({ reachable: true, status: 200, target: "http://127.0.0.1:41000" }) };
+      return { ok: true, json: async () => ({}) };
+    },
+  });
+
+  chrome.element("artifact").dispatch("load");
+  chrome.runTimers(30000);
+  await flushPromises();
+  await flushPromises();
+
+  assert.equal(
+    posts.some((post) => post.url === "/api/abc/artifact-failures"),
+    false,
+  );
+});
+
+test("an artifact that sends iui:ready is never probed as unavailable", async () => {
+  const posts = [];
+  const chrome = await createChromeHarness({
+    artifactSrc: "http://127.0.0.1:41000/",
+    fetchImpl: async (url, init) => {
+      posts.push({ url, body: init && init.body ? JSON.parse(init.body) : null });
+      return { ok: true, json: async () => ({}) };
     },
   });
 
   chrome.element("artifact").dispatch("load");
   chrome.sendFrameMessage({
     artifact_load_token: chrome.artifactLoadToken(),
-    type: "iui:layoutDiagnostics",
-    complete: true,
-    viewport_width: 1440,
-    findings: [],
+    type: "iui:ready",
   });
   await flushPromises();
-  chrome.runTimers(8000);
+  chrome.runTimers(30000);
   await flushPromises();
 
   assert.equal(
-    posts.some((post) => post.url.includes("/artifact/abc/index.html?") && post.url.includes("probe=1")),
+    posts.some((post) => post.url.includes("/api/abc/upstream-health")),
     false,
-    "a healthy artifact costs exactly one document request",
+    "a healthy artifact never needs the confirming health check",
   );
   assert.equal(
     posts.some((post) => post.url === "/api/abc/artifact-failures"),

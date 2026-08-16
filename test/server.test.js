@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -2723,6 +2723,70 @@ test("/health and / stay responsive after opening two back-to-back sessions", as
     await rootRes.text().catch(() => {});
 
     assert.ok(Date.now() - start < 1000, "both probes should return well under one second");
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("GET /api/:key/upstream-health reports a reachable dev server", async () => {
+  const upstream = createHttpServer((req, res) => res.writeHead(200).end("ok"));
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", () => resolve(undefined)));
+  const upstreamPort = /** @type {import("node:net").AddressInfo} */ (upstream.address()).port;
+  const target = `http://127.0.0.1:${upstreamPort}`;
+  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-up-"));
+  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(`${base}/api/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: target }),
+    });
+    const key = sessionKey(target);
+    const health = await fetch(`${base}/api/${key}/upstream-health`);
+    assert.equal(health.status, 200);
+    const body = await health.json();
+    assert.equal(body.reachable, true);
+    assert.equal(body.status, 200);
+  } finally {
+    await server.close();
+    await new Promise((resolve) => upstream.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("GET /api/:key/upstream-health reports an unreachable dev server", async () => {
+  // Nothing listens on this port - a connection to it fails immediately rather than hanging,
+  // which is exactly the "dev server was never started" case this endpoint exists to detect.
+  const target = "http://127.0.0.1:41999";
+  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-down-"));
+  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(`${base}/api/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: target }),
+    });
+    const key = sessionKey(target);
+    const health = await fetch(`${base}/api/${key}/upstream-health`);
+    assert.equal(health.status, 200);
+    const body = await health.json();
+    assert.equal(body.reachable, false);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("GET /api/:key/upstream-health 404s for an unknown session", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-404-"));
+  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const health = await fetch(`${base}/api/does-not-exist/upstream-health`);
+    assert.equal(health.status, 404);
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });

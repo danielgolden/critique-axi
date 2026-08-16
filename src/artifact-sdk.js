@@ -277,6 +277,22 @@ export function createArtifactSdk(
   function postArtifactMessage(type, payload = {}) {
     parent.postMessage({ type, ...payload, artifact_load_token: String(artifactLoadToken || "") }, "*");
   }
+
+  // Now that the sandbox grants the app its own origin (allow-same-origin), a real app's own
+  // service worker could register and start serving cached, un-SDK-injected HTML on later loads
+  // inside the iframe, silently breaking the annotation layer. Unregister on every boot so this
+  // review surface never runs from a cache the SDK wasn't injected into.
+  try {
+    if (navigator.serviceWorker?.getRegistrations) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => registrations.forEach((registration) => registration.unregister()))
+        .catch(() => {});
+    }
+  } catch {
+    // Some sandboxed/iframe contexts throw synchronously on access rather than rejecting.
+  }
+
   let annotationMode = true;
   let hovered = null;
   let selected = null;
@@ -790,19 +806,33 @@ export function createArtifactSdk(
     postArtifactMessage("iui:endSession");
   }
 
+  // Hand-authored artifacts stay well under this; a real app's DOM can run into the tens of
+  // thousands of nodes, which would make the snapshot itself the bottleneck in every poll
+  // response. Stop the walk once the budget is spent rather than truncating post-hoc, so a huge
+  // subtree can't be walked just to be thrown away.
+  const SNAPSHOT_NODE_BUDGET = 1500;
+
   function snapshot() {
     const lines = [];
+    let count = 0;
+    let truncated = false;
 
     function walk(el, depth) {
-      if (!(el instanceof Element) || depth > 6 || isLavishUi(el)) return;
+      if (truncated || !(el instanceof Element) || depth > 6 || isLavishUi(el)) return;
+      if (count >= SNAPSHOT_NODE_BUDGET) {
+        truncated = true;
+        return;
+      }
 
       const c = context(el);
       const name = c.text ? ' "' + c.text.slice(0, 80).replace(/"/g, "'") + '"' : "";
       lines.push("  ".repeat(depth) + "uid=" + c.uid + " " + c.tag + name);
+      count += 1;
       for (const child of el.children) walk(child, depth + 1);
     }
 
     walk(document.body, 0);
+    if (truncated) lines.push("… (truncated at " + SNAPSHOT_NODE_BUDGET + " nodes)");
     return lines.join("\n");
   }
 
@@ -1247,4 +1277,10 @@ export function createArtifactSdk(
   );
 
   setAnnotationMode(annotationMode);
+
+  // Lets the chrome clear its artifact-silence probe as soon as the SDK has actually booted,
+  // instead of waiting for the first user-driven message (a queued prompt, a scroll report, ...)
+  // which may never come on a page the user only looks at. Goes through postArtifactMessage like
+  // every other artifact->chrome message, so it carries the current load token.
+  postArtifactMessage("iui:ready");
 }

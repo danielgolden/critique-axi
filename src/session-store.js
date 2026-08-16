@@ -615,7 +615,7 @@ function parseDiagnosticRevision(payload) {
   return { present: true, value: parseRevisionValue(source.artifact_revision ?? source.artifactRevision) };
 }
 
-const ARTIFACT_FAILURE_KINDS = new Set(["artifact-unavailable", "artifact-asset-unavailable"]);
+const ARTIFACT_FAILURE_KINDS = new Set(["dev-server-unreachable", "artifact-asset-unavailable"]);
 
 function normalizeArtifactFailures(failures) {
   if (!Array.isArray(failures)) return [];

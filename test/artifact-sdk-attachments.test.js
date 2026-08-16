@@ -28,6 +28,27 @@ test("the SDK bundle uploads captured images through the chrome", () => {
   assert.match(sdk, /item\.file\s*\n?\s*\.arrayBuffer\(\)/);
 });
 
+test("the SDK bundle bounds the DOM snapshot to a fixed node budget", () => {
+  // A real app's DOM runs far larger than a hand-authored artifact's; an unbounded walk would
+  // make the snapshot itself the cost of every poll response. This can only be exercised end to
+  // end in a real browser (the annotation layer runs inside the sandboxed iframe), so this pins
+  // the budget and the truncation marker in the serialized bundle instead.
+  assert.match(sdk, /const SNAPSHOT_NODE_BUDGET\s*=\s*1500/);
+  assert.match(sdk, /if \(count >= SNAPSHOT_NODE_BUDGET\)/);
+  assert.match(sdk, /truncated at " \+ SNAPSHOT_NODE_BUDGET \+ " nodes/);
+});
+
+test("the SDK bundle unregisters service workers on boot", () => {
+  // Now that the review iframe's sandbox grants the app its own origin, a stale service worker
+  // could serve cached, un-SDK-injected HTML on a later load and silently break annotation.
+  assert.match(sdk, /navigator\.serviceWorker\?\.getRegistrations/);
+  assert.match(sdk, /registrations\.forEach\(\(registration\) => registration\.unregister\(\)\)/);
+});
+
+test("the SDK bundle announces iui:ready on boot so the chrome can clear its silence probe fast", () => {
+  assert.match(sdk, /postArtifactMessage\("iui:ready"\)/);
+});
+
 test("the SDK bundle scopes every upload and result to this document (E1)", () => {
   // The nonce is minted per document, sent with each upload, and required on the
   // way back; the listener also drops anything that did not come from the chrome.

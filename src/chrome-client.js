@@ -106,7 +106,12 @@ let lastScroll = { x: 0, y: 0 };
 // answers). The sandbox means the chrome cannot read it back after a reload, so the SDK reports
 // it as it changes and the chrome replays it once the new document is up.
 let lastReviewState = null;
-const ARTIFACT_SILENCE_PROBE_MS = 8000;
+// A real dev server (esp. Next.js cold-compiling a route) can easily take longer than a few
+// seconds to first respond; false-fatal-failing over a slow-but-alive compile is worse than
+// waiting. The SDK's own `iui:ready` boot message (any artifact->chrome message, really - see
+// the message listener) clears this well before the timeout on a healthy app, so raising it only
+// costs time on a genuinely broken one.
+const ARTIFACT_SILENCE_PROBE_MS = 30000;
 const ARTIFACT_LOAD_BEGIN_RETRY_DELAYS_MS = [100, 300];
 let artifactLoadToken = "";
 let artifactLoadRevision = Number(sessionData.initialArtifactRevision) || 0;
@@ -575,31 +580,32 @@ function armArtifactAvailabilityProbe(loadToken = artifactLoadToken) {
   artifactSilenceTimer?.unref?.();
 }
 
-function artifactProbeSrc() {
-  const separator = artifactSrc.includes("?") ? "&" : "?";
-  return (
-    artifactSrc +
-    separator +
-    "probe=1&artifact_revision=" +
-    encodeURIComponent(artifactLoadRevision) +
-    "&artifact_load_token=" +
-    encodeURIComponent(artifactLoadToken)
-  );
-}
-
+// The artifact iframe is a different origin from the chrome (its own proxy port), so the chrome
+// cannot itself fetch it to tell whether it's alive - that's a cross-origin request the dev
+// server almost never answers with CORS headers, and would read as a generic network error
+// indistinguishable from "actually down". The SERVER makes the reachability check instead,
+// against the dev server's real origin, and reports back same-origin.
 async function probeArtifactAvailability(loadToken) {
   if (loadToken !== artifactLoadToken) return;
   try {
-    const response = await fetch(artifactProbeSrc(), { cache: "no-store" });
+    const response = await fetch("/api/" + key + "/upstream-health", { cache: "no-store" });
     if (loadToken !== artifactLoadToken) return;
-    if (response.status === 409) return;
-    if (response.ok) return;
-    await reportArtifactFailures(
-      [{ kind: "artifact-unavailable", detail: "the artifact document responded with HTTP " + response.status }],
-      loadToken,
-    );
+    const result = await response.json().catch(() => ({}));
+    if (result?.reachable === false) {
+      await reportArtifactFailures(
+        [{ kind: "dev-server-unreachable", detail: "nothing is answering at " + (result?.target || "the dev server") }],
+        loadToken,
+      );
+      return;
+    }
+    if (typeof result?.status === "number" && result.status >= 500) {
+      await reportArtifactFailures(
+        [{ kind: "dev-server-unreachable", detail: "the dev server responded with HTTP " + result.status }],
+        loadToken,
+      );
+    }
   } catch {
-    // A transient fetch failure is uncertainty, not proof - stay silent.
+    // A transient fetch failure against our own server is uncertainty, not proof - stay silent.
   }
 }
 
@@ -993,7 +999,13 @@ document.addEventListener(
   true,
 );
 frame.addEventListener("load", () => {
-  if (artifactSpokeToken !== artifactLoadToken) armArtifactAvailabilityProbe(artifactLoadToken);
+  // Every `load` is a brand new document, whether the chrome drove it (replaceArtifactFrame
+  // already reset this) or the app navigated itself (a plain <a href> full-page nav, which the
+  // chrome never sees coming and does not reset). Re-arming unconditionally - instead of only
+  // when artifactSpokeToken doesn't already match - is what makes a broken in-app navigation
+  // still get probed instead of silently inheriting the previous document's "it talked" state.
+  artifactSpokeToken = "";
+  armArtifactAvailabilityProbe(artifactLoadToken);
   postToFrame({ type: "iui:setAnnotationMode", enabled: annotation && !ended });
   // Replay the pre-reload scroll position so hot reloads don't jump the artifact to the top.
   postToFrame({ type: "iui:restoreScroll", x: lastScroll.x, y: lastScroll.y });
@@ -1001,7 +1013,9 @@ frame.addEventListener("load", () => {
 });
 
 const events = new EventSource("/events/" + key);
-events.addEventListener("reload", () => resetFrame());
+// No `reload` SSE listener: HMR (the app's own dev-server live-reload) is what makes edits show
+// up now - there is no file watcher on this server's side to emit one. `chrome-reload` (a
+// version-driven server restart) and the manual Reload menu action are unrelated and unaffected.
 events.addEventListener("chrome-reload", () => reloadAfterServerRestart());
 events.addEventListener("agent-reply", (event) => addChat("agent", JSON.parse(event.data).text));
 events.addEventListener("chat-sync", (event) => syncChat(JSON.parse(event.data).chat || []));
