@@ -2853,6 +2853,14 @@ test("annotation card queues prompt on Enter and inserts newline on Shift+Enter"
   assert.match(js, /const queued = tryQueue\(\)/);
 });
 
+test("annotation card stops keydown propagation so the app under review can't swallow characters", () => {
+  const js = createSdkJs("abc");
+
+  // A card-level keydown listener calls stopPropagation so composed keydown events
+  // don't bubble out of the shadow DOM and hit the app's preventDefault handlers.
+  assert.match(js, /card\.addEventListener\(["']keydown["'],\s*\(event\)\s*=>\s*\{[^}]*event\.stopPropagation\(\)/);
+});
+
 test("annotation card queues and sends immediately on Ctrl+Enter or Cmd+Enter", () => {
   const js = createSdkJs("abc");
 

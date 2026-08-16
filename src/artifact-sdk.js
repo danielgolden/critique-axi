@@ -1220,6 +1220,15 @@ export function createArtifactSdk(
         if (queued && sendNow) sendQueuedPrompts();
       }
     });
+    // Stop keydown from bubbling out of the shadow DOM so the app under review can't
+    // preventDefault characters (spacebar, digits, etc.) while the annotation card is open.
+    // Composed events cross the shadow boundary by default; stopPropagation on the card
+    // (bubble phase) fires after the textarea's own handler but before the host document
+    // sees the event. The capture-phase mode-toggle hotkey (Cmd/Ctrl+I) on document is
+    // unaffected — it fires before the event enters the shadow root.
+    card.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+    });
     // Unsent annotation text is review context critique-axi owns, so it is reported to the chrome and
     // replayed after a live reload.
     textarea.addEventListener("input", scheduleReviewStateReport);
