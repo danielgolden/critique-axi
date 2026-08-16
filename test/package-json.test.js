@@ -19,7 +19,7 @@ test("check script runs all verification commands", async () => {
 
 test("installable skill stays in sync with the no-args home output", async () => {
   const { createSkillMarkdown } = await import("../src/skill.js");
-  const committed = await readFile(new URL("../skills/interactive-ui/SKILL.md", import.meta.url), "utf8");
+  const committed = await readFile(new URL("../skills/critique/SKILL.md", import.meta.url), "utf8");
 
   assert.equal(committed, createSkillMarkdown(), "run `npm run build:skill` and commit the result");
 });
@@ -27,7 +27,7 @@ test("installable skill stays in sync with the no-args home output", async () =>
 test("published package includes the installable skill", async () => {
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
-  assert.ok(packageJson.files.includes("skills/interactive-ui"));
+  assert.ok(packageJson.files.includes("skills/critique"));
 });
 
 test("published package root is a complete Agent Plugin", async () => {
@@ -36,7 +36,7 @@ test("published package root is a complete Agent Plugin", async () => {
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
   assert.ok(packageJson.files.includes("plugin.json"));
-  assert.ok(packageJson.files.includes("skills/interactive-ui"));
+  assert.ok(packageJson.files.includes("skills/critique"));
 });
 
 test("release-please keeps the plugin manifest version in step with the package", async () => {
@@ -45,8 +45,8 @@ test("release-please keeps the plugin manifest version in step with the package"
   assert.deepEqual(config.packages["."]["extra-files"], [{ type: "json", path: "plugin.json", jsonpath: "$.version" }]);
 });
 
-test("public interactive-ui skill is not marked internal", async () => {
-  const skillMd = await readFile(new URL("../skills/interactive-ui/SKILL.md", import.meta.url), "utf8");
+test("public critique skill is not marked internal", async () => {
+  const skillMd = await readFile(new URL("../skills/critique/SKILL.md", import.meta.url), "utf8");
   const frontmatter = skillMd.slice(4, skillMd.indexOf("\n---\n", 4));
 
   assert.doesNotMatch(frontmatter, /^metadata:\n {2}internal: true$/m);
@@ -55,9 +55,9 @@ test("public interactive-ui skill is not marked internal", async () => {
 test("package metadata matches the GitHub repository used for npm provenance", async () => {
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
-  assert.equal(packageJson.repository.url, "git+https://github.com/danielgolden/interactive-ui.git");
-  assert.equal(packageJson.bugs.url, "https://github.com/danielgolden/interactive-ui/issues");
-  assert.equal(packageJson.homepage, "https://github.com/danielgolden/interactive-ui#readme");
+  assert.equal(packageJson.repository.url, "git+https://github.com/danielgolden/critique-axi.git");
+  assert.equal(packageJson.bugs.url, "https://github.com/danielgolden/critique-axi/issues");
+  assert.equal(packageJson.homepage, "https://github.com/danielgolden/critique-axi#readme");
 });
 
 test("pnpm lock root importer matches the publish manifest", async () => {

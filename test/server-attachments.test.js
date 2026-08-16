@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-process.env.INTERACTIVE_UI_HOST = "127.0.0.1";
-process.env.INTERACTIVE_UI_LINK_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_LINK_HOST = "127.0.0.1";
 
 import { isAttachmentUploadApiPath, serve } from "../src/server.js";
 
@@ -21,7 +21,7 @@ const PNG_2x1 = Buffer.from(
  * @param {{ env?: Record<string, string> }} [options]
  */
 async function withSession(run, { env } = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-attach-srv-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-attach-srv-"));
   const artifact = "http://localhost:5173";
   const saved = {};
   if (env) {
@@ -313,12 +313,12 @@ test("upload rejects bytes over the configured per-image cap with 413", async ()
       const res = await uploadImage(base, key, PNG_2x1);
       assert.equal(res.status, 413);
     },
-    { env: { INTERACTIVE_UI_MAX_ATTACHMENT_BYTES: "8" } },
+    { env: { CRITIQUE_AXI_MAX_ATTACHMENT_BYTES: "8" } },
   );
 });
 
 test("the server sweeps an expired, unreferenced attachment at startup", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-attach-sweep-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-attach-sweep-"));
   const stateFile = path.join(dir, "state.json");
   const key = "0123456789abcdef";
   const id = "a".repeat(64) + ".png";
@@ -329,8 +329,8 @@ test("the server sweeps an expired, unreferenced attachment at startup", async (
   const old = Date.now() - 30 * 24 * 60 * 60 * 1000;
   await utimes(attachmentFile, new Date(old), new Date(old));
 
-  const saved = process.env.INTERACTIVE_UI_ATTACHMENT_TTL_MS;
-  process.env.INTERACTIVE_UI_ATTACHMENT_TTL_MS = "1000";
+  const saved = process.env.CRITIQUE_AXI_ATTACHMENT_TTL_MS;
+  process.env.CRITIQUE_AXI_ATTACHMENT_TTL_MS = "1000";
   const server = await serve({ port: 0, stateFile, version: "9.9.9-test" });
   try {
     const deadline = Date.now() + 2000;
@@ -347,8 +347,8 @@ test("the server sweeps an expired, unreferenced attachment at startup", async (
     assert.ok(gone, "expired orphan attachment should be swept on startup");
   } finally {
     await server.close();
-    if (saved === undefined) delete process.env.INTERACTIVE_UI_ATTACHMENT_TTL_MS;
-    else process.env.INTERACTIVE_UI_ATTACHMENT_TTL_MS = saved;
+    if (saved === undefined) delete process.env.CRITIQUE_AXI_ATTACHMENT_TTL_MS;
+    else process.env.CRITIQUE_AXI_ATTACHMENT_TTL_MS = saved;
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -42,7 +42,7 @@ function feedbackResult(result) {
 }
 
 test("queued prompts are returned with DOM snapshot context and then cleared", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -68,7 +68,7 @@ test("queued prompts are returned with DOM snapshot context and then cleared", a
 });
 
 test("queued text selection prompts preserve range anchors", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -99,7 +99,7 @@ test("queued text selection prompts preserve range anchors", async () => {
 });
 
 test("a queued prompt's best-effort React source hint passes through", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const store = new SessionStore(stateFile);
@@ -124,7 +124,7 @@ test("a queued prompt's best-effort React source hint passes through", async () 
 });
 
 test("a malformed source is dropped, not the whole prompt", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const store = new SessionStore(stateFile);
@@ -147,7 +147,7 @@ test("a malformed source is dropped, not the whole prompt", async () => {
 });
 
 test("source owners and file are capped defensively", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const store = new SessionStore(stateFile);
@@ -167,7 +167,7 @@ test("source owners and file are capped defensively", async () => {
 });
 
 test("a retried begin request reuses the same load epoch", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -211,7 +211,7 @@ test("a retried begin request reuses the same load epoch", async () => {
 });
 
 test("reopening a session preserves the live reviewer handoff and artifact load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -243,7 +243,7 @@ test("reopening a session preserves the live reviewer handoff and artifact load"
 });
 
 test("typed handoff outcomes separate superseded and no-handoff begins", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -290,7 +290,7 @@ test("typed handoff outcomes separate superseded and no-handoff begins", async (
 });
 
 test("fatal artifact failures still reach the agent without user action", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -317,7 +317,7 @@ test("fatal artifact failures still reach the agent without user action", async 
 });
 
 test("an artifact failure reported without a matching load token is stale and has no side effects", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -337,7 +337,7 @@ test("an artifact failure reported without a matching load token is stale and ha
 });
 
 test("ending a session makes feedback return ended", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -354,7 +354,7 @@ test("ending a session makes feedback return ended", async () => {
 });
 
 test("ending a session defaults to agent-initiated and takeFeedback reports who ended it", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -373,7 +373,7 @@ test("ending a session defaults to agent-initiated and takeFeedback reports who 
 });
 
 test("ending a session as the user is recorded distinctly from an agent end", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -392,7 +392,7 @@ test("ending a session as the user is recorded distinctly from an agent end", as
 });
 
 test("agent cleanup cannot overwrite an existing user end", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -412,7 +412,7 @@ test("agent cleanup cannot overwrite an existing user end", async () => {
 });
 
 test("the final feedback batch before an end flags session_ended with who ended it", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -439,7 +439,7 @@ test("the final feedback batch before an end flags session_ended with who ended 
 });
 
 test("queued prompts can atomically carry a browser end intent", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -466,7 +466,7 @@ test("queued prompts can atomically carry a browser end intent", async () => {
 });
 
 test("late prompts after a user end preserve the ended session state", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -497,7 +497,7 @@ test("late prompts after a user end preserve the ended session state", async () 
 });
 
 test("prompts queued before ending are still delivered before the ended status", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -525,7 +525,7 @@ test("prompts queued before ending are still delivered before the ended status",
 });
 
 test("agent replies are stored in session chat history", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -545,7 +545,7 @@ test("agent replies are stored in session chat history", async () => {
 });
 
 test("freeform user prompts are stored in session chat history", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -569,7 +569,7 @@ test("freeform user prompts are stored in session chat history", async () => {
 });
 
 test("queued prompt attachments are resolved server-side and client path claims are ignored", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -621,7 +621,7 @@ test("queued prompt attachments are resolved server-side and client path claims 
 });
 
 test("duplicate attachment ids preserve logical refs and count toward prompt caps", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -711,7 +711,7 @@ test("duplicate attachment ids preserve logical refs and count toward prompt cap
 });
 
 test("queuePrompts rejects the batch atomically when the count or byte cap is exceeded (C4)", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -770,7 +770,7 @@ test("queuePrompts rejects the batch atomically when the count or byte cap is ex
 });
 
 test("queuePrompts rejects the batch atomically when an attachment id is unknown (C4)", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -810,7 +810,7 @@ test("queuePrompts rejects the batch atomically when an attachment id is unknown
 });
 
 test("attachments are dropped when no resolver is supplied", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -837,7 +837,7 @@ test("attachments are dropped when no resolver is supplied", async () => {
 });
 
 test("referencedAttachmentIds covers pending prompts, then the delivery read grace", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -878,7 +878,7 @@ test("referencedAttachmentIds covers pending prompts, then the delivery read gra
 });
 
 test("queuePrompts and takeFeedback serialize so a mid-resolution poll never clobbers state (E1)", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";
@@ -934,7 +934,7 @@ function unknownAttachmentId(index) {
 }
 
 async function withStore(run) {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-store-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-store-"));
   try {
     const stateFile = path.join(dir, "state.json");
     const artifact = "http://localhost:5173";

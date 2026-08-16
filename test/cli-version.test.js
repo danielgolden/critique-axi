@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { isVersionOnlyArgv, VERSION } from "../src/cli.js";
 
 const execFileAsync = promisify(execFile);
-const BIN = fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url));
 
 // A regression to the pre-fast-path behavior costs process startup plus state-dir
 // creation. This budget sits far below that and far above what the fast path needs.
@@ -27,7 +27,7 @@ test("isVersionOnlyArgv matches exactly the SDK's version-flag shapes", () => {
 });
 
 test("--version prints the version fast and skips state-dir init", async (t) => {
-  const stateParent = await mkdtemp(path.join(tmpdir(), "interactive-ui-version-"));
+  const stateParent = await mkdtemp(path.join(tmpdir(), "critique-axi-version-"));
   const stateDir = path.join(stateParent, "state");
   t.after(async () => {
     await rm(stateParent, { recursive: true, force: true });
@@ -35,7 +35,7 @@ test("--version prints the version fast and skips state-dir init", async (t) => 
 
   const env = {
     ...process.env,
-    INTERACTIVE_UI_STATE_DIR: stateDir,
+    CRITIQUE_AXI_STATE_DIR: stateDir,
   };
 
   for (const flag of ["--version", "-v", "-V"]) {

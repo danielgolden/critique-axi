@@ -11,7 +11,7 @@ export function canonicalTarget(input) {
   const raw = String(input || "").trim();
   if (!raw) {
     throw new AxiError("A URL is required", "VALIDATION_ERROR", [
-      "Run `interactive-ui open http://localhost:3000` (or whatever port your dev server uses)",
+      "Run `critique-axi open http://localhost:3000` (or whatever port your dev server uses)",
     ]);
   }
   let candidate = raw;
@@ -23,7 +23,7 @@ export function canonicalTarget(input) {
     candidate = `http://${candidate}`;
   } else {
     throw new AxiError(`Not a URL: ${raw}`, "VALIDATION_ERROR", [
-      "Point interactive-ui at your running dev server, e.g. `interactive-ui open http://localhost:3000`",
+      "Point critique-axi at your running dev server, e.g. `critique-axi open http://localhost:3000`",
     ]);
   }
   let url;
@@ -31,12 +31,12 @@ export function canonicalTarget(input) {
     url = new URL(candidate);
   } catch {
     throw new AxiError(`Not a URL: ${raw}`, "VALIDATION_ERROR", [
-      "Point interactive-ui at your running dev server, e.g. `interactive-ui open http://localhost:3000`",
+      "Point critique-axi at your running dev server, e.g. `critique-axi open http://localhost:3000`",
     ]);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new AxiError(`Unsupported URL scheme: ${url.protocol}`, "VALIDATION_ERROR", [
-      "interactive-ui only proxies http:// and https:// dev servers",
+      "critique-axi only proxies http:// and https:// dev servers",
     ]);
   }
   const port = url.port || (url.protocol === "https:" ? "443" : "80");

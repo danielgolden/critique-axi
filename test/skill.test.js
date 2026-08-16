@@ -11,14 +11,14 @@ import {
 } from "../src/skill.js";
 
 function skillCommandText(text) {
-  return text.replaceAll("`interactive-ui", "`npx -y interactive-ui");
+  return text.replaceAll("`critique-axi", "`npx -y critique-axi");
 }
 
-test("createSkillMarkdown emits valid frontmatter naming the interactive-ui skill", () => {
+test("createSkillMarkdown emits valid frontmatter naming the critique skill", () => {
   const { frontmatter, errors } = parseSkillFrontmatter(createSkillMarkdown());
 
   assert.deepEqual(errors, [], "frontmatter parses as plain block-style YAML");
-  assert.equal(frontmatter.name, "interactive-ui");
+  assert.equal(frontmatter.name, "critique");
   assert.equal(frontmatter.description, SKILL_DESCRIPTION);
 });
 
@@ -37,7 +37,7 @@ test("createSkillMarkdown emits Hermes Agent metadata as string-valued frontmatt
 test("createSkillMarkdown conforms to the Agent Skills frontmatter contract", () => {
   // Agent Plugins delegates skill validity to Agent Skills and silently skips any skill
   // that fails it, so a regression here would quietly remove the skill from the plugin.
-  const { valid, errors } = validateSkillMarkdown(createSkillMarkdown(), { directoryName: "interactive-ui" });
+  const { valid, errors } = validateSkillMarkdown(createSkillMarkdown(), { directoryName: "critique" });
 
   assert.deepEqual(errors, []);
   assert.ok(valid);
@@ -52,26 +52,26 @@ test("createSkillMarkdown keeps every frontmatter field in the allowed set", () 
 });
 
 test("validateSkillMarkdown rejects the shapes the reference validator rejects", () => {
-  const flowCollection = "---\nname: interactive-ui\ndescription: d\nmetadata:\n  tags: [a, b]\n---\nbody";
+  const flowCollection = "---\nname: critique-axi\ndescription: d\nmetadata:\n  tags: [a, b]\n---\nbody";
   assert.match(validateSkillMarkdown(flowCollection).errors.join("\n"), /flow collection/);
 
-  const unknownField = "---\nname: interactive-ui\ndescription: d\nargument-hint: x\n---\nbody";
+  const unknownField = "---\nname: critique-axi\ndescription: d\nargument-hint: x\n---\nbody";
   assert.match(validateSkillMarkdown(unknownField).errors.join("\n"), /unexpected frontmatter field `argument-hint`/);
 
-  const nested = "---\nname: interactive-ui\ndescription: d\nmetadata:\n  hermes:\n    category: p\n---\nbody";
+  const nested = "---\nname: critique-axi\ndescription: d\nmetadata:\n  hermes:\n    category: p\n---\nbody";
   assert.match(validateSkillMarkdown(nested).errors.join("\n"), /nests deeper than one level/);
 
-  const mismatched = "---\nname: interactive-ui\ndescription: d\n---\nbody";
+  const mismatched = "---\nname: critique-axi\ndescription: d\n---\nbody";
   assert.match(
     validateSkillMarkdown(mismatched, { directoryName: "other" }).errors.join("\n"),
     /must match skill name/,
   );
 
-  const missing = "---\nname: interactive-ui\n---\nbody";
+  const missing = "---\nname: critique-axi\n---\nbody";
   assert.match(validateSkillMarkdown(missing).errors.join("\n"), /`description` is required/);
 });
 
-test("createSkillMarkdown handles explicit /interactive-ui invocation arguments", () => {
+test("createSkillMarkdown handles explicit /critique invocation arguments", () => {
   const md = createSkillMarkdown();
   const body = md.slice(md.indexOf("\n---\n", 4) + 5);
 
@@ -81,7 +81,7 @@ test("createSkillMarkdown handles explicit /interactive-ui invocation arguments"
 
 test("createSkillMarkdown mirrors the no-args home output", () => {
   const md = createSkillMarkdown();
-  const home = createHomeOutput({ bin: "interactive-ui", sessions: [], includeSessions: false, agent: "static" });
+  const home = createHomeOutput({ bin: "critique-axi", sessions: [], includeSessions: false, agent: "static" });
 
   assert.ok(md.includes(skillCommandText(home.description)), "includes the product description");
 
@@ -139,11 +139,11 @@ test("createSkillMarkdown omits setup guidance", () => {
 test("createSkillMarkdown uses non-interactive npx commands", () => {
   const md = createSkillMarkdown();
 
-  assert.match(md, /`npx -y interactive-ui <url>`/);
-  assert.match(md, /If interactive-ui output shows a follow-up command starting with `interactive-ui`/);
-  assert.match(md, /run it as `npx -y interactive-ui/);
-  assert.doesNotMatch(md, /`npx interactive-ui/);
-  assert.doesNotMatch(md, /Run `interactive-ui/);
+  assert.match(md, /`npx -y critique-axi <url>`/);
+  assert.match(md, /If critique-axi output shows a follow-up command starting with `critique-axi`/);
+  assert.match(md, /run it as `npx -y critique-axi/);
+  assert.doesNotMatch(md, /`npx critique-axi/);
+  assert.doesNotMatch(md, /Run `critique-axi/);
 });
 
 test("createSkillMarkdown documents installed-copy fallback for restricted sandboxes", () => {
@@ -151,7 +151,7 @@ test("createSkillMarkdown documents installed-copy fallback for restricted sandb
 
   assert.match(md, /restricted subprocess sandboxes/);
   assert.match(md, /status 216/);
-  assert.match(md, /`node "\$\(npm root\)\/interactive-ui\/dist\/cli\.mjs" <url>`/);
-  assert.match(md, /`node "\$\(npm root -g\)\/interactive-ui\/dist\/cli\.mjs" <url>`/);
-  assert.match(md, /bare `interactive-ui <url>` bin/);
+  assert.match(md, /`node "\$\(npm root\)\/critique-axi\/dist\/cli\.mjs" <url>`/);
+  assert.match(md, /`node "\$\(npm root -g\)\/critique-axi\/dist\/cli\.mjs" <url>`/);
+  assert.match(md, /bare `critique-axi <url>` bin/);
 });

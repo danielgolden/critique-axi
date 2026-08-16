@@ -53,7 +53,7 @@ function matchesSelectorList(el, selectorList) {
 
 function matchesSelector(el, selector) {
   if (selector === "form" || selector === "fieldset") return el.tagName.toLowerCase() === selector;
-  if (selector === "[data-interactive-ui-question]") return el.getAttribute("data-interactive-ui-question") !== null;
+  if (selector === "[data-critique-question]") return el.getAttribute("data-critique-question") !== null;
   if (selector === "[contenteditable]:not([contenteditable='false'])") {
     const value = el.getAttribute("contenteditable");
     return value !== null && value !== "false";
@@ -94,15 +94,15 @@ test("deriveQueueKey uses explicit queueKey first", () => {
 
 test("deriveQueueKey allows explicit empty queueKey to suppress derivation", () => {
   const button = node("button");
-  node("section", { "data-interactive-ui-question": "deployment-plan" }, [button]);
+  node("section", { "data-critique-question": "deployment-plan" }, [button]);
 
   assert.equal(deriveQueueKey(button, { queueKey: "" }), "");
 });
 
-test("deriveQueueKey groups controls inside data-interactive-ui-question", () => {
+test("deriveQueueKey groups controls inside data-critique-question", () => {
   const first = node("button");
   const second = node("button");
-  node("section", { "data-interactive-ui-question": "deployment-plan" }, [first, second]);
+  node("section", { "data-critique-question": "deployment-plan" }, [first, second]);
 
   assert.equal(deriveQueueKey(first), "question:deployment-plan");
   assert.equal(deriveQueueKey(second), "question:deployment-plan");

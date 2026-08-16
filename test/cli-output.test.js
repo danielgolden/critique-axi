@@ -10,8 +10,8 @@ import test from "node:test";
 
 import { AxiError } from "axi-sdk-js";
 
-process.env.INTERACTIVE_UI_HOST = "127.0.0.1";
-process.env.INTERACTIVE_UI_LINK_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_LINK_HOST = "127.0.0.1";
 
 import {
   collapseHomeDirectory,
@@ -88,7 +88,7 @@ async function waitForPollListening(base, key, timeoutMs = 10_000) {
 function setupHooksEnv(homeDir, stateDir) {
   // eslint-disable-next-line no-unused-vars
   const { COPILOT_HOME, ...env } = process.env;
-  return { ...env, HOME: homeDir, INTERACTIVE_UI_STATE_DIR: stateDir };
+  return { ...env, HOME: homeDir, CRITIQUE_AXI_STATE_DIR: stateDir };
 }
 
 function assertObservablePollWakePath(text) {
@@ -112,24 +112,24 @@ test("CLI version tracks package.json so release-please bumps reach the publishe
   assert.equal(VERSION, packageJson.version);
 });
 
-test("home output teaches agents when and how to use interactive-ui", () => {
-  const output = createHomeOutput({ bin: `${os.homedir()}/.local/bin/interactive-ui`, sessions: [] });
+test("home output teaches agents when and how to use critique-axi", () => {
+  const output = createHomeOutput({ bin: `${os.homedir()}/.local/bin/critique-axi`, sessions: [] });
 
-  assert.equal(output.bin, "~/.local/bin/interactive-ui");
-  assert.match(output.description, /interactive-ui/);
+  assert.equal(output.bin, "~/.local/bin/critique-axi");
+  assert.match(output.description, /critique-axi/);
   assert.match(output.description, /annotate and give feedback/);
   assert.match(output.description, /running dev server/);
   assert.deepEqual(output.sessions, []);
   assert.equal("use_cases" in output, false);
   assert.equal("example_use_cases" in output, false);
   assert.equal("artifact_guidance" in output, false);
-  assert.ok(output.help.some((item) => item.includes("interactive-ui <url>")));
+  assert.ok(output.help.some((item) => item.includes("critique-axi <url>")));
   assert.ok(output.help.some((item) => item.includes("browser-based feedback loop")));
 });
 
 test("home output warns agents that poll needs an observable wake path", () => {
-  const output = createHomeOutput({ bin: "interactive-ui", sessions: [] });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
+  const output = createHomeOutput({ bin: "critique-axi", sessions: [] });
+  const pollHelp = output.help.find((item) => item.includes("critique-axi poll <url>"));
 
   assert.ok(pollHelp, "home help mentions the poll command");
   assert.match(pollHelp, /long-poll/);
@@ -147,15 +147,15 @@ test("home output warns agents that poll needs an observable wake path", () => {
 test("ambient and per-artifact output never nags about installing the plugin", () => {
   // Home output loads on every session and open/poll run constantly; setup belongs in the
   // setup surfaces only, so an install prompt here would be pure recurring token cost.
-  const home = createHomeOutput({ bin: "interactive-ui", sessions: [] });
+  const home = createHomeOutput({ bin: "critique-axi", sessions: [] });
 
   assert.doesNotMatch(JSON.stringify(home), /setup plugin/);
   assert.doesNotMatch(JSON.stringify(home), /setup hooks/);
 });
 
 test("home output tailors poll guidance when invoked under Codex", () => {
-  const output = createHomeOutput({ bin: "interactive-ui", sessions: [], agent: "codex" });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
+  const output = createHomeOutput({ bin: "critique-axi", sessions: [], agent: "codex" });
+  const pollHelp = output.help.find((item) => item.includes("critique-axi poll <url>"));
 
   assertObservablePollWakePath(pollHelp);
   assert.match(pollHelp, /Codex detected/);
@@ -163,8 +163,8 @@ test("home output tailors poll guidance when invoked under Codex", () => {
 });
 
 test("home output keeps static skill poll guidance safe and agent-neutral", () => {
-  const output = createHomeOutput({ bin: "interactive-ui", sessions: [], agent: "static" });
-  const pollHelp = output.help.find((item) => item.includes("interactive-ui poll <url>"));
+  const output = createHomeOutput({ bin: "critique-axi", sessions: [], agent: "static" });
+  const pollHelp = output.help.find((item) => item.includes("critique-axi poll <url>"));
 
   assertObservablePollWakePath(pollHelp);
   assert.doesNotMatch(pollHelp, /keep the poll attached to the active turn/i);
@@ -181,20 +181,20 @@ test("invoking agent detection recognizes Codex runtime markers only", () => {
 });
 
 test("top-level help renders static home output without dynamic sessions", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-help-test-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-help-test-`);
   try {
     const result = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "--help"],
+      [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "--help"],
       {
         cwd: fileURLToPath(new URL("..", import.meta.url)),
         encoding: "utf8",
-        env: { ...process.env, INTERACTIVE_UI_STATE_DIR: stateDir },
+        env: { ...process.env, CRITIQUE_AXI_STATE_DIR: stateDir },
       },
     );
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.match(result.stdout, /interactive-ui <url>/);
+    assert.match(result.stdout, /critique-axi <url>/);
     assert.match(result.stdout, /never kill it/);
     assert.match(result.stdout, /queued feedback is never lost/);
     assert.doesNotMatch(result.stdout, /above 10 minutes/);
@@ -207,12 +207,12 @@ test("top-level help renders static home output without dynamic sessions", async
 
 test("home directory collapse tolerates Windows mixed separators", () => {
   assert.equal(
-    collapseHomeDirectory("C:\\Users\\runneradmin/.local/bin/interactive-ui", "C:\\Users\\runneradmin"),
-    "~/.local/bin/interactive-ui",
+    collapseHomeDirectory("C:\\Users\\runneradmin/.local/bin/critique-axi", "C:\\Users\\runneradmin"),
+    "~/.local/bin/critique-axi",
   );
   assert.equal(
-    collapseHomeDirectory("C:\\Users\\runneradmin\\.local\\bin\\interactive-ui", "C:\\Users\\runneradmin"),
-    "~/.local/bin/interactive-ui",
+    collapseHomeDirectory("C:\\Users\\runneradmin\\.local\\bin\\critique-axi", "C:\\Users\\runneradmin"),
+    "~/.local/bin/critique-axi",
   );
 });
 
@@ -232,7 +232,7 @@ test("open output keeps the user URL in session data and next_step focused on po
   assert.doesNotMatch(output.next_step, /Tell the user (?:to open|to visit)/i);
   assert.doesNotMatch(output.next_step, /http:\/\/localhost:4387\/session\/abc123/);
   assert.match(output.next_step, /Do not respond to the user just yet\. Now you must run/);
-  assert.match(output.next_step, /interactive-ui poll http:\/\/localhost:3000/);
+  assert.match(output.next_step, /critique-axi poll http:\/\/localhost:3000/);
   assert.doesNotMatch(output.next_step, /layout_warnings/);
   assert.match(output.next_step, /never kill it/);
   assertObservablePollWakePath(output.next_step);
@@ -267,7 +267,7 @@ test("a user-ended open refuses with a status agents can branch on, not a URL to
   assert.match(output.next_step, /user explicitly ended this session from the browser/);
   assert.match(output.next_step, /did not reopen it/);
   assert.match(output.next_step, /Do not reopen unless the user asks for further review/);
-  assert.match(output.next_step, /interactive-ui http:\/\/localhost:3000 --reopen/);
+  assert.match(output.next_step, /critique-axi http:\/\/localhost:3000 --reopen/);
 });
 
 test("poll help requires an observable wake path", () => {
@@ -450,9 +450,9 @@ test("a poll reporting the session ended by the user tells the agent to stop and
   assert.equal(output.session.ended_by, "user");
   assert.match(output.next_step, /user ended this session/);
   assert.match(output.next_step, /Stop polling/);
-  assert.match(output.next_step, /do not run `interactive-ui \/tmp\/report\.html` to reopen it/);
+  assert.match(output.next_step, /do not run `critique-axi \/tmp\/report\.html` to reopen it/);
   assert.match(output.next_step, /deliver any remaining updates directly in this conversation/i);
-  assert.match(output.next_step, /interactive-ui \/tmp\/report\.html --reopen/);
+  assert.match(output.next_step, /critique-axi \/tmp\/report\.html --reopen/);
 });
 
 test("a poll reporting an agent-ended session allows a plain reopen if still needed", () => {
@@ -463,7 +463,7 @@ test("a poll reporting an agent-ended session allows a plain reopen if still nee
 
   assert.equal(output.session.ended_by, "agent");
   assert.match(output.next_step, /Stop polling/);
-  assert.match(output.next_step, /interactive-ui \/tmp\/report\.html`\s+to open a fresh session/);
+  assert.match(output.next_step, /critique-axi \/tmp\/report\.html`\s+to open a fresh session/);
   assert.doesNotMatch(output.next_step, /--reopen/);
 });
 
@@ -483,7 +483,7 @@ test("the final feedback batch before a user end flags session_ended and skips t
   assert.equal(output.session.ended_by, "user");
   assert.match(output.next_step, /last feedback before the user ended the session/);
   assert.match(output.next_step, /Stop polling \/tmp\/report\.html and do not reopen it/);
-  assert.match(output.next_step, /interactive-ui \/tmp\/report\.html --reopen/);
+  assert.match(output.next_step, /critique-axi \/tmp\/report\.html --reopen/);
   assert.doesNotMatch(output.next_step, /reload or re-open/);
 });
 
@@ -502,7 +502,7 @@ test("the final feedback batch before an agent end preserves ended_by and allows
   assert.equal(output.session.session_ended, true);
   assert.equal(output.session.ended_by, "agent");
   assert.match(output.next_step, /last feedback before the session ended/);
-  assert.match(output.next_step, /interactive-ui \/tmp\/report\.html`\s+to open a fresh session/);
+  assert.match(output.next_step, /critique-axi \/tmp\/report\.html`\s+to open a fresh session/);
   assert.doesNotMatch(output.next_step, /--reopen/);
   assert.doesNotMatch(output.next_step, /user ended this session/);
 });
@@ -542,22 +542,22 @@ test("final agent-ended feedback points a fatal artifact failure at a fresh sess
 
 test("poll wait messages tell watching agents the silence is normal", () => {
   const banner = pollWaitBannerText("/tmp/report.html");
-  assert.match(banner, /\[interactive-ui\]/);
+  assert.match(banner, /\[critique-axi\]/);
   assert.match(banner, /Long-polling for user feedback/);
   assert.match(banner, /stays silent/);
   assert.match(banner, /leave it running/i);
   assert.match(banner, /queued feedback is never lost/);
 
   const tick = pollWaitTickText(3 * 60_000);
-  assert.match(tick, /\[interactive-ui\]/);
+  assert.match(tick, /\[critique-axi\]/);
   assert.match(tick, /Still waiting for user feedback \(3m\)/);
   assert.match(tick, /leave this running/i);
 
   const interrupted = pollInterruptedText("/tmp/report.html");
-  assert.match(interrupted, /\[interactive-ui\]/);
+  assert.match(interrupted, /\[critique-axi\]/);
   assert.match(interrupted, /Poll interrupted/);
   assert.match(interrupted, /user may still be reviewing/);
-  assert.match(interrupted, /interactive-ui poll \/tmp\/report\.html/);
+  assert.match(interrupted, /critique-axi poll \/tmp\/report\.html/);
   assert.match(interrupted, /queued feedback is never lost/);
 });
 
@@ -616,7 +616,7 @@ test("shouldNarratePollWaitTicks heartbeats only in an interactive terminal", ()
 });
 
 test("spawned poll with piped stderr banners once and leaves re-run guidance when killed", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-poll-wait-test-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-poll-wait-test-`);
   const server = await serve({ port: 0, stateFile: `${stateDir}/state.json`, version: VERSION });
   const base = `http://127.0.0.1:${server.port}`;
   const artifact = "http://127.0.0.1:1";
@@ -632,10 +632,10 @@ test("spawned poll with piped stderr banners once and leaves re-run guidance whe
 
     const child = spawn(
       process.execPath,
-      [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "poll", artifact],
+      [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "poll", artifact],
       {
         cwd: fileURLToPath(new URL("..", import.meta.url)),
-        env: { ...process.env, INTERACTIVE_UI_STATE_DIR: stateDir, INTERACTIVE_UI_PORT: String(server.port) },
+        env: { ...process.env, CRITIQUE_AXI_STATE_DIR: stateDir, CRITIQUE_AXI_PORT: String(server.port) },
       },
     );
 
@@ -676,7 +676,7 @@ test("waiting next step reassures agents that re-running poll loses nothing", ()
     response: { status: "waiting" },
   });
 
-  assert.match(output.next_step, /interactive-ui poll \/tmp\/report\.html/);
+  assert.match(output.next_step, /critique-axi poll \/tmp\/report\.html/);
   assert.match(output.next_step, /without --timeout-ms/);
   assert.match(output.next_step, /queued feedback is never lost/);
 });
@@ -706,8 +706,8 @@ test("SDK reserved commands pass through instead of normalizing to open", () => 
 
 test("setup hooks resolves HOME before platform-specific user profile variables", () => {
   assert.equal(
-    resolveHookHomeDir({ HOME: "/tmp/interactive-ui-home", USERPROFILE: "C:\\Users\\runneradmin" }, "/fallback"),
-    "/tmp/interactive-ui-home",
+    resolveHookHomeDir({ HOME: "/tmp/critique-axi-home", USERPROFILE: "C:\\Users\\runneradmin" }, "/fallback"),
+    "/tmp/critique-axi-home",
   );
 });
 
@@ -737,7 +737,7 @@ test("setup hooks creates a Copilot CLI hook that injects additional context", (
   assert.equal(updated.hooks.sessionStart[0].bash, "echo keep-me");
   assert.match(updated.hooks.sessionStart[1].bash, /additionalContext/);
   assert.match(updated.hooks.sessionStart[1].powershell, /additionalContext/);
-  assert.match(updated.hooks.sessionStart[1].bash, /interactive-ui/);
+  assert.match(updated.hooks.sessionStart[1].bash, /critique-axi/);
   assert.equal(updated.hooks.sessionStart[1].timeoutSec, 10);
 
   const [unchanged, unchangedFlag] = computeCopilotCliHookUpdate(updated, hook);
@@ -745,10 +745,10 @@ test("setup hooks creates a Copilot CLI hook that injects additional context", (
   assert.equal(unchanged, updated);
 });
 
-test("Copilot CLI ambient context script wraps interactive-ui output as hook JSON", async () => {
-  const tempDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-copilot-hook-`);
+test("Copilot CLI ambient context script wraps critique-axi output as hook JSON", async () => {
+  const tempDir = await mkdtemp(`${os.tmpdir()}/critique-axi-copilot-hook-`);
   try {
-    const fakeCli = path.join(tempDir, "fake-interactive-ui.js");
+    const fakeCli = path.join(tempDir, "fake-critique-axi.js");
     await writeFile(fakeCli, 'console.log("sessions: []");\n', "utf8");
     const command = `"${process.execPath}" "${fakeCli}"`;
     const result = spawnSync(process.execPath, ["-e", createCopilotCliAmbientContextScript(command)], {
@@ -757,7 +757,7 @@ test("Copilot CLI ambient context script wraps interactive-ui output as hook JSO
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const output = JSON.parse(result.stdout);
-    assert.match(output.additionalContext, /## AXI ambient context: interactive-ui/);
+    assert.match(output.additionalContext, /## AXI ambient context: critique-axi/);
     assert.match(output.additionalContext, /sessions: \[\]/);
   } finally {
     await rm(tempDir, { force: true, recursive: true });
@@ -765,12 +765,12 @@ test("Copilot CLI ambient context script wraps interactive-ui output as hook JSO
 });
 
 test("setup hooks installs agent session hooks explicitly", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-home-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-home-`);
   try {
     const result = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "setup", "hooks"],
+      [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "setup", "hooks"],
       {
         cwd: fileURLToPath(new URL("..", import.meta.url)),
         encoding: "utf8",
@@ -784,9 +784,9 @@ test("setup hooks installs agent session hooks explicitly", async () => {
     assert.match(result.stdout, /GitHub Copilot CLI/);
     assert.match(result.stdout, /Restart your agent session/);
     assert.ok(existsSync(`${homeDir}/.claude/settings.json`));
-    assert.ok(existsSync(`${homeDir}/.copilot/hooks/interactive-ui.json`));
+    assert.ok(existsSync(`${homeDir}/.copilot/hooks/critique-axi.json`));
 
-    const copilotHook = JSON.parse(await readFile(`${homeDir}/.copilot/hooks/interactive-ui.json`, "utf8"));
+    const copilotHook = JSON.parse(await readFile(`${homeDir}/.copilot/hooks/critique-axi.json`, "utf8"));
     assert.equal(copilotHook.version, 1);
     assert.equal(copilotHook.hooks.sessionStart.length, 1);
     assert.match(copilotHook.hooks.sessionStart[0].bash, /additionalContext/);
@@ -798,15 +798,15 @@ test("setup hooks installs agent session hooks explicitly", async () => {
 });
 
 test("setup hooks exits with an error when hook installation fails", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-fail-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-fail-home-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-fail-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-fail-home-`);
   try {
     await mkdir(`${homeDir}/.claude`, { recursive: true });
     await writeFile(`${homeDir}/.claude/settings.json`, "{ invalid json", "utf8");
 
     const result = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "setup", "hooks"],
+      [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "setup", "hooks"],
       {
         cwd: fileURLToPath(new URL("..", import.meta.url)),
         encoding: "utf8",
@@ -836,7 +836,7 @@ function setupPluginEnv(homeDir, stateDir, pathDir) {
 function runSetupPlugin(homeDir, stateDir, pathDir) {
   return spawnSync(
     process.execPath,
-    [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "setup", "plugin"],
+    [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "setup", "plugin"],
     {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
       encoding: "utf8",
@@ -855,11 +855,11 @@ if (command === "plugins list") {
   if (options.invalidList) {
     process.stdout.write("not json\\n");
   } else {
-    const records = [{ kind: "plugin", name: "interactive-ui-tools", source: "direct" }];
+    const records = [{ kind: "plugin", name: "critique-axi-tools", source: "direct" }];
     if (options.installedSource && fs.existsSync(options.installedSource)) {
       records.push(options.listSourcePath
-        ? { kind: "plugin", name: "interactive-ui", sourcePath: fs.readFileSync(options.installedSource, "utf8") }
-        : { kind: "plugin", name: "interactive-ui", source: "direct" });
+        ? { kind: "plugin", name: "critique-axi", sourcePath: fs.readFileSync(options.installedSource, "utf8") }
+        : { kind: "plugin", name: "critique-axi", source: "direct" });
     }
     process.stdout.write(JSON.stringify(records));
   }
@@ -874,7 +874,7 @@ if (command === "plugin install") {
   if (options.installedSource) fs.writeFileSync(options.installedSource, pluginRoot);
   if (options.copilotConfig) {
     fs.writeFileSync(options.copilotConfig, JSON.stringify({
-      installedPlugins: [{ name: "interactive-ui", source: { source: "local", path: pluginRoot } }],
+      installedPlugins: [{ name: "critique-axi", source: { source: "local", path: pluginRoot } }],
     }));
   }
   if (options.installLog) fs.appendFileSync(options.installLog, "install\\n");
@@ -895,26 +895,26 @@ process.exit(1);
 }
 
 test("setup plugin registers the installed package in the clients that are present", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-path-`);
   try {
     await mkdir(`${homeDir}/.cursor`, { recursive: true });
 
     const result = runSetupPlugin(homeDir, stateDir, pathDir);
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.match(result.stdout, /name: interactive-ui/);
+    assert.match(result.stdout, /name: critique/);
     assert.match(result.stdout, /cursor,registered/);
     // No VS Code settings and no copilot binary in this environment.
     assert.match(result.stdout, /vscode,absent/);
     assert.match(result.stdout, /copilot,absent/);
 
     // The registered slot points at the package root, which is where plugin.json lives.
-    const linked = await realpath(`${homeDir}/.cursor/plugins/local/interactive-ui`);
+    const linked = await realpath(`${homeDir}/.cursor/plugins/local/critique-axi`);
     assert.equal(linked, await realpath(fileURLToPath(new URL("..", import.meta.url))));
     assert.ok(existsSync(`${linked}/plugin.json`));
-    assert.ok(existsSync(`${linked}/skills/interactive-ui/SKILL.md`));
+    assert.ok(existsSync(`${linked}/skills/critique/SKILL.md`));
   } finally {
     await rm(stateDir, { force: true, recursive: true });
     await rm(homeDir, { force: true, recursive: true });
@@ -923,9 +923,9 @@ test("setup plugin registers the installed package in the clients that are prese
 });
 
 test("setup plugin registers VS Code without disturbing existing settings", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-path-`);
   const settingsFile = resolveVsCodeSettingsFile({}, homeDir);
   try {
     await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -954,9 +954,9 @@ test("setup plugin registers VS Code without disturbing existing settings", asyn
 });
 
 test("setup plugin creates VS Code settings for a fresh installation", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-fresh-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-fresh-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-vs-fresh-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-fresh-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-fresh-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-vs-fresh-path-`);
   const settingsFile = resolveVsCodeSettingsFile({}, homeDir);
   try {
     await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -977,9 +977,9 @@ test("setup plugin creates VS Code settings for a fresh installation", async () 
 });
 
 test("setup plugin leaves unparseable VS Code settings alone", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-jsonc-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-jsonc-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-jsonc-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-jsonc-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-jsonc-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-jsonc-path-`);
   const settingsFile = resolveVsCodeSettingsFile({}, homeDir);
   const original = '{\n  // VS Code settings allow comments\n  "editor.fontSize": 13,\n}\n';
   try {
@@ -999,9 +999,9 @@ test("setup plugin leaves unparseable VS Code settings alone", async () => {
 });
 
 test("setup plugin repairs Copilot registration without trusting list text", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-path-`);
   const installedSource = path.join(homeDir, "copilot-installed-source");
   const installLog = path.join(homeDir, "copilot-install-log");
   const copilotConfig = path.join(homeDir, ".copilot", "config.json");
@@ -1024,10 +1024,10 @@ test("setup plugin repairs Copilot registration without trusting list text", asy
     assert.equal(await realpath(await readFile(installedSource, "utf8")), pluginRoot);
     assert.equal(await readFile(installLog, "utf8"), "install\n");
 
-    await writeFile(installedSource, "/stale/interactive-ui");
+    await writeFile(installedSource, "/stale/critique-axi");
     await writeFile(
       copilotConfig,
-      '{"installedPlugins":[{"name":"interactive-ui","source":{"source":"local","path":"/stale/interactive-ui"}}]}',
+      '{"installedPlugins":[{"name":"critique-axi","source":{"source":"local","path":"/stale/critique-axi"}}]}',
     );
     const repaired = runSetupPlugin(homeDir, stateDir, pathDir);
 
@@ -1043,11 +1043,11 @@ test("setup plugin repairs Copilot registration without trusting list text", asy
 });
 
 test("setup plugin preserves Copilot registration when replacement fails", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-failure-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-failure-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-failure-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-failure-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-failure-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-failure-path-`);
   const installedSource = path.join(homeDir, "copilot-installed-source");
-  const originalSource = "/working/interactive-ui";
+  const originalSource = "/working/critique-axi";
   try {
     await writeFile(installedSource, originalSource);
     await writeCopilotCommandStub(pathDir, { installedSource, listSourcePath: true, installFails: true });
@@ -1065,9 +1065,9 @@ test("setup plugin preserves Copilot registration when replacement fails", async
 });
 
 test("setup plugin does not install when Copilot records are invalid", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-invalid-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-invalid-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-copilot-invalid-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-invalid-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-invalid-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-copilot-invalid-path-`);
   const installLog = path.join(homeDir, "copilot-install-log");
   try {
     await writeCopilotCommandStub(pathDir, { invalidList: true, installLog });
@@ -1085,14 +1085,14 @@ test("setup plugin does not install when Copilot records are invalid", async () 
 });
 
 test("setup plugin isolates a client it cannot register from the ones it can", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-iso-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-iso-home-`);
-  const pathDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-plugin-iso-path-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-iso-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-iso-home-`);
+  const pathDir = await mkdtemp(`${os.tmpdir()}/critique-axi-plugin-iso-path-`);
   const settingsFile = resolveVsCodeSettingsFile({}, homeDir);
   try {
     // A real directory in Cursor's slot is unregisterable - the same reported (not thrown)
     // path a Windows box without Developer Mode takes when link creation is refused.
-    const occupied = `${homeDir}/.cursor/plugins/local/interactive-ui`;
+    const occupied = `${homeDir}/.cursor/plugins/local/critique-axi`;
     await mkdir(occupied, { recursive: true });
     await writeFile(`${occupied}/keep.txt`, "user content", "utf8");
     await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -1115,12 +1115,12 @@ test("setup plugin isolates a client it cannot register from the ones it can", a
 });
 
 test("setup rejects an unknown action and names both supported ones", async () => {
-  const stateDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-unknown-state-`);
-  const homeDir = await mkdtemp(`${os.tmpdir()}/interactive-ui-setup-unknown-home-`);
+  const stateDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-unknown-state-`);
+  const homeDir = await mkdtemp(`${os.tmpdir()}/critique-axi-setup-unknown-home-`);
   try {
     const result = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)), "setup", "everything"],
+      [fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)), "setup", "everything"],
       {
         cwd: fileURLToPath(new URL("..", import.meta.url)),
         encoding: "utf8",
@@ -1153,33 +1153,30 @@ test("server spawn options can persist detached server output to a log fd", () =
 });
 
 test("server entry resolves to a node-executable script that actually invokes run()", () => {
-  // Running from source, the entry must be `bin/interactive-ui.js` (the only file in the
+  // Running from source, the entry must be `bin/critique-axi.js` (the only file in the
   // source tree that calls run() on import). In the published bundle only `dist/cli.mjs`
   // ships - it embeds the bin wrapper so it self-invokes. Either way, spawning the entry
   // with `node <entry> server` must boot the server, not silently load the module and exit.
   const entry = resolveServerEntry();
   assert.ok(existsSync(entry), `server entry must exist on disk, got: ${entry}`);
-  // From source: bin/interactive-ui.js is present and preferred.
-  assert.equal(entry, fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url)));
+  // From source: bin/critique-axi.js is present and preferred.
+  assert.equal(entry, fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url)));
 });
 
 test("local built CLI opens force a server restart while source and installed runs do not", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
 
   assert.equal(shouldForceRestartForLocalBuild(`${root}/dist/cli.mjs`, true), true);
-  assert.equal(shouldForceRestartForLocalBuild(`${root}/bin/interactive-ui.js`, true), false);
-  assert.equal(
-    shouldForceRestartForLocalBuild("/usr/local/lib/node_modules/interactive-ui/dist/cli.mjs", false),
-    false,
-  );
+  assert.equal(shouldForceRestartForLocalBuild(`${root}/bin/critique-axi.js`, true), false);
+  assert.equal(shouldForceRestartForLocalBuild("/usr/local/lib/node_modules/critique-axi/dist/cli.mjs", false), false);
 });
 
 test("shouldRestartServer reuses a server running the same version", () => {
   assert.equal(shouldRestartServer("0.1.4", { ok: true, version: "0.1.4" }), false);
 });
 
-test("shouldRestartServer restarts same-version interactive-ui servers when forced", () => {
-  assert.equal(shouldRestartServer("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.4" }, true), true);
+test("shouldRestartServer restarts same-version critique-axi servers when forced", () => {
+  assert.equal(shouldRestartServer("0.1.4", { ok: true, app: "critique-axi", version: "0.1.4" }, true), true);
   assert.equal(shouldRestartServer("0.1.4", { ok: true, app: "other", version: "0.1.4" }, true), false);
 });
 
@@ -1206,16 +1203,16 @@ test("shouldKillProcessOnPort does not kill unidentified health responders", () 
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "other", version: "0.1.3" }), false);
 });
 
-test("shouldKillProcessOnPort kills pre-handshake interactive-ui servers after shutdown fails", () => {
+test("shouldKillProcessOnPort kills pre-handshake critique-axi servers after shutdown fails", () => {
   assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true }), true);
 });
 
-test("shouldKillProcessOnPort only kills interactive-ui servers with a mismatched version", () => {
-  assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.3" }), true);
-  assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "interactive-ui", version: "0.1.4" }), false);
+test("shouldKillProcessOnPort only kills critique-axi servers with a mismatched version", () => {
+  assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "critique-axi", version: "0.1.3" }), true);
+  assert.equal(shouldKillProcessOnPort("0.1.4", { ok: true, app: "critique-axi", version: "0.1.4" }), false);
 });
 
-test("shutdownServerOnPort kills pre-handshake interactive-ui servers when shutdown does not free the port", async () => {
+test("shutdownServerOnPort kills pre-handshake critique-axi servers when shutdown does not free the port", async () => {
   let shutdowns = 0;
   let kills = 0;
   const portFreeResults = [false, true];
@@ -1259,13 +1256,13 @@ test("shutdownServerOnPort ignores unidentified health responders", async () => 
 
   assert.equal(shutdowns, 0);
   assert.equal(kills, 0);
-  assert.deepEqual(output, { server: { status: "not-interactive-ui", port: 4387 } });
+  assert.deepEqual(output, { server: { status: "not-critique-axi", port: 4387 } });
 });
 
 test("open can resume a session without opening another browser window", () => {
   assert.equal(shouldOpenBrowser(["--no-open", "artifact.html"], {}), false);
   assert.equal(shouldOpenBrowser(["artifact.html", "--no-open"], {}), false);
-  assert.equal(shouldOpenBrowser(["artifact.html"], { INTERACTIVE_UI_NO_OPEN: "1" }), false);
+  assert.equal(shouldOpenBrowser(["artifact.html"], { CRITIQUE_AXI_NO_OPEN: "1" }), false);
   assert.equal(shouldOpenBrowser(["artifact.html"], {}), true);
   assert.match(getCommandHelp("open"), /--no-open/);
   assert.match(getCommandHelp("open"), /--reopen/);
@@ -1280,20 +1277,20 @@ test("polling a file without an active session tells the agent to open it first"
       assert.ok(error instanceof AxiError);
       assert.equal(error.code, "NOT_FOUND");
       assert.match(error.message, /No active review session for this URL/);
-      assert.ok(error.suggestions.some((item) => item.includes("interactive-ui /tmp/report.html")));
+      assert.ok(error.suggestions.some((item) => item.includes("critique-axi /tmp/report.html")));
       return true;
     },
   );
 });
 
-test("network fetch failures become structured interactive-ui server errors", async () => {
+test("network fetch failures become structured critique-axi server errors", async () => {
   await assert.rejects(
     () => fetchJson("http://127.0.0.1:1/api/poll"),
     (error) => {
       assert.ok(error instanceof AxiError);
       assert.equal(error.code, "SERVER_ERROR");
-      assert.match(error.message, /interactive-ui server connection failed/);
-      assert.ok(error.suggestions.some((item) => item.includes("interactive-ui server --verbose")));
+      assert.match(error.message, /critique-axi server connection failed/);
+      assert.ok(error.suggestions.some((item) => item.includes("critique-axi server --verbose")));
       return true;
     },
   );
@@ -1345,7 +1342,7 @@ test("fetchJson reports interrupted response body failures without retrying", as
       (error) => {
         assert.ok(error instanceof AxiError);
         assert.equal(error.code, "SERVER_ERROR");
-        assert.match(error.message, /interactive-ui poll response was interrupted/);
+        assert.match(error.message, /critique-axi poll response was interrupted/);
         return true;
       },
     );
@@ -1356,7 +1353,7 @@ test("fetchJson reports interrupted response body failures without retrying", as
 });
 
 test("stop command shuts down the running server on the configured port", async () => {
-  const dir = await mkdtemp(`${os.tmpdir()}/interactive-ui-stop-test-`);
+  const dir = await mkdtemp(`${os.tmpdir()}/critique-axi-stop-test-`);
   const server = await serve({ port: 0, stateFile: `${dir}/state.json`, version: "9.9.9-test" });
   try {
     const output = await stopCommand(["--port", String(server.port)]);
@@ -1370,7 +1367,7 @@ test("stop command shuts down the running server on the configured port", async 
 });
 
 test("stop command reports when no server is running", async () => {
-  const dir = await mkdtemp(`${os.tmpdir()}/interactive-ui-stop-test-`);
+  const dir = await mkdtemp(`${os.tmpdir()}/critique-axi-stop-test-`);
   try {
     // Bind then release a port so we know nothing is listening on it.
     const probe = await serve({ port: 0, stateFile: `${dir}/state.json` });

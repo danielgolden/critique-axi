@@ -26,8 +26,8 @@ const COMMANDS = new Set(["open", "poll", "end", "stop", "server", "setup"]);
 // the bare-arg normalization below would rewrite them into the hidden `open` command.
 const RESERVED = new Set(RESERVED_COMMANDS);
 const DESCRIPTION =
-  "interactive-ui lets the user annotate and give feedback on the UI of the app you're building together, right in the browser, and ships that feedback back to you. " +
-  "Point it at your running dev server with `interactive-ui <url>` (e.g. `interactive-ui http://localhost:3000`) so the user can click elements or select text, queue prompts, and send feedback back through `interactive-ui poll`.";
+  "critique-axi lets the user annotate and give feedback on the UI of the app you're building together, right in the browser, and ships that feedback back to you. " +
+  "Point it at your running dev server with `critique-axi <url>` (e.g. `critique-axi http://localhost:3000`) so the user can click elements or select text, queue prompts, and send feedback back through `critique-axi poll`.";
 export const POLL_WAKE_PATH_RULES = Object.freeze([
   "Keep the poll in the foreground by default and let it return the feedback directly to the agent.",
   "A background poll is allowed only through a harness-native tracked background-job facility whose completion result is guaranteed to resume or notify the same agent.",
@@ -42,7 +42,7 @@ const CODEX_POLL_WAKE_PATH_GUIDANCE =
   "Codex detected: completed background tasks may not resume Codex automatically, so keep the poll attached to the active turn.";
 // Inlined at build time from package.json; falls back to reading package.json so source-run tests work.
 export const VERSION =
-  process.env.INTERACTIVE_UI_BUILD_VERSION ||
+  process.env.CRITIQUE_AXI_BUILD_VERSION ||
   JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 export function detectInvokingAgent(env = process.env) {
@@ -83,7 +83,7 @@ export async function run(argv) {
     topLevelHelp: createTopLevelHelp({ agent }),
     home: async () =>
       createHomeOutput({
-        bin: process.argv[1] || "interactive-ui",
+        bin: process.argv[1] || "critique-axi",
         sessions: isTopLevelHelp ? [] : await visibleSessions(),
         includeSessions: !isTopLevelHelp,
         agent,
@@ -146,11 +146,11 @@ export function createHomeOutput({ bin, sessions, includeSessions = true, agent 
         }
       : {}),
     help: [
-      "Run `interactive-ui <url>` (e.g. `interactive-ui http://localhost:3000`) to open or resume a review session on a running dev server. If the user explicitly ended the session from the browser, this refuses to reopen it and explains why instead of reopening uninvited - pass `--reopen` only when the user asks for further review or something important needs their visual attention",
-      `Run \`interactive-ui poll <url>\` to wait for user feedback. It long-polls and stays silent until the user sends feedback or ends the session, so leave it running - never kill it. The only exception is a fatal artifact_failures response, which means the review surface itself could not be used. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}`,
-      "Run `interactive-ui end <url>` to end a session as the agent - ending it this way still allows a plain reopen later. When the user ends it from the browser instead, a later `interactive-ui <url>` refuses to reopen it without `--reopen`",
-      "Run `interactive-ui stop` to shut down the background server (it also self-stops when idle or after the last session ends with nothing connected)",
-      "Use interactive-ui when the user wants to visually review, annotate, or give feedback on the UI of an app running on a local dev server, through a browser-based feedback loop",
+      "Run `critique-axi <url>` (e.g. `critique-axi http://localhost:3000`) to open or resume a review session on a running dev server. If the user explicitly ended the session from the browser, this refuses to reopen it and explains why instead of reopening uninvited - pass `--reopen` only when the user asks for further review or something important needs their visual attention",
+      `Run \`critique-axi poll <url>\` to wait for user feedback. It long-polls and stays silent until the user sends feedback or ends the session, so leave it running - never kill it. The only exception is a fatal artifact_failures response, which means the review surface itself could not be used. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}`,
+      "Run `critique-axi end <url>` to end a session as the agent - ending it this way still allows a plain reopen later. When the user ends it from the browser instead, a later `critique-axi <url>` refuses to reopen it without `--reopen`",
+      "Run `critique-axi stop` to shut down the background server (it also self-stops when idle or after the last session ends with nothing connected)",
+      "Use critique-axi when the user wants to visually review, annotate, or give feedback on the UI of an app running on a local dev server, through a browser-based feedback loop",
     ],
   };
 }
@@ -158,25 +158,25 @@ export function createHomeOutput({ bin, sessions, includeSessions = true, agent 
 export function createOpenOutput({ url, sessionUrl, status, agent = "generic" }) {
   return {
     session: { url, session_url: sessionUrl, status },
-    next_step: `Do not respond to the user just yet. Now you must run \`interactive-ui poll ${url}\`. This command long-polls until the user sends feedback or ends the session, and it stays silent the whole time - that is normal, never kill it. Do not pass --timeout-ms during normal agent use. ${pollExecutionGuidance({ agent })} After applying feedback, run \`interactive-ui poll ${url} --agent-reply "<message for the user>"\` without --timeout-ms to show your response and wait for more feedback. If the user ends the session, stop polling and do not reopen it by re-running \`interactive-ui ${url}\` unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${url} --reopen\`.`,
+    next_step: `Do not respond to the user just yet. Now you must run \`critique-axi poll ${url}\`. This command long-polls until the user sends feedback or ends the session, and it stays silent the whole time - that is normal, never kill it. Do not pass --timeout-ms during normal agent use. ${pollExecutionGuidance({ agent })} After applying feedback, run \`critique-axi poll ${url} --agent-reply "<message for the user>"\` without --timeout-ms to show your response and wait for more feedback. If the user ends the session, stop polling and do not reopen it by re-running \`critique-axi ${url}\` unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`critique-axi ${url} --reopen\`.`,
   };
 }
 
-// Shown when a plain `interactive-ui <url>` targets a session the user explicitly ended from the
+// Shown when a plain `critique-axi <url>` targets a session the user explicitly ended from the
 // browser. Reviving it silently would reopen a browser window the human deliberately closed, so
 // this refuses and requires the explicit --reopen opt-in instead of erroring - the session
 // staying closed is the correct, idempotent outcome unless the agent has a real reason to reopen.
 export function createUserEndedOpenOutput({ url, sessionUrl }) {
   return {
     session: { url, session_url: sessionUrl, status: "user-ended" },
-    next_step: `The user explicitly ended this session from the browser, so \`interactive-ui ${url}\` did not reopen it. Do not reopen unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`interactive-ui ${url} --reopen\`.`,
+    next_step: `The user explicitly ended this session from the browser, so \`critique-axi ${url}\` did not reopen it. Do not reopen unless the user asks for further review or something genuinely important needs their visual attention - deliver routine updates directly in this conversation instead. When reopening is warranted, run \`critique-axi ${url} --reopen\`.`,
   };
 }
 
 async function openCommand(args) {
   const rawUrl = firstPositionalArg(args);
   if (!rawUrl) {
-    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui <url>`"]);
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `critique-axi <url>`"]);
   }
   const { origin, entryPath } = canonicalTarget(rawUrl);
   const target = `${origin}${entryPath === "/" ? "" : entryPath}`;
@@ -203,13 +203,13 @@ async function openCommand(args) {
 }
 
 export function shouldOpenBrowser(args, env) {
-  return !args.includes("--no-open") && env.INTERACTIVE_UI_NO_OPEN !== "1";
+  return !args.includes("--no-open") && env.CRITIQUE_AXI_NO_OPEN !== "1";
 }
 
 async function pollCommand(args) {
   const rawUrl = firstPositionalArg(args, ["--agent-reply", "--timeout-ms"]);
   if (!rawUrl) {
-    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui poll <url>`"]);
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `critique-axi poll <url>`"]);
   }
   const { origin } = canonicalTarget(rawUrl);
   const baseUrl = await ensureServer();
@@ -259,20 +259,20 @@ async function pollCommand(args) {
 
 export function pollWaitBannerText(file) {
   return (
-    `[interactive-ui] Long-polling for user feedback on ${file}. This stays silent until the user sends feedback or ends the session - leave it running. ` +
-    `If it gets killed or times out, re-run \`interactive-ui poll ${file}\` - queued feedback is never lost.`
+    `[critique-axi] Long-polling for user feedback on ${file}. This stays silent until the user sends feedback or ends the session - leave it running. ` +
+    `If it gets killed or times out, re-run \`critique-axi poll ${file}\` - queued feedback is never lost.`
   );
 }
 
 export function pollWaitTickText(elapsedMs) {
   const minutes = Math.round(elapsedMs / 60_000);
-  return `[interactive-ui] Still waiting for user feedback (${minutes}m). Leave this running until the user sends feedback or ends the session.`;
+  return `[critique-axi] Still waiting for user feedback (${minutes}m). Leave this running until the user sends feedback or ends the session.`;
 }
 
 export function pollInterruptedText(file) {
   return (
-    `[interactive-ui] Poll interrupted before user feedback arrived. The user may still be reviewing - ` +
-    `re-run \`interactive-ui poll ${file}\` to keep waiting; queued feedback is never lost.`
+    `[critique-axi] Poll interrupted before user feedback arrived. The user may still be reviewing - ` +
+    `re-run \`critique-axi poll ${file}\` to keep waiting; queued feedback is never lost.`
   );
 }
 
@@ -306,7 +306,7 @@ export function startPollWaitReporter({
  */
 export function createPollOutput({ file, response, agent = "generic" }) {
   if (response.status === "missing") {
-    throw new AxiError("No active review session for this URL", "NOT_FOUND", [`Run \`interactive-ui ${file}\` first`]);
+    throw new AxiError("No active review session for this URL", "NOT_FOUND", [`Run \`critique-axi ${file}\` first`]);
   }
   if (response.status === "feedback") {
     const artifactFailures = Array.isArray(response.artifact_failures) ? response.artifact_failures : [];
@@ -332,7 +332,7 @@ export function createPollOutput({ file, response, agent = "generic" }) {
   }
   return {
     session: { file, status: response.status || "waiting" },
-    next_step: `No user feedback arrived before the optional timeout. Run \`interactive-ui poll ${file}\` without --timeout-ms to wait indefinitely - queued feedback is never lost, so re-running the poll is always safe.`,
+    next_step: `No user feedback arrived before the optional timeout. Run \`critique-axi poll ${file}\` without --timeout-ms to wait indefinitely - queued feedback is never lost, so re-running the poll is always safe.`,
   };
 }
 
@@ -349,22 +349,22 @@ function createFeedbackNextStep(file, artifactFailures, sessionEnded, endedBy, p
       count > 0
         ? endedBy === "user"
           ? `${count} fatal failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Make sure the dev server at ${file} is running and reachable, then confirm it renders without reopening this ended session. `
-          : `${count} fatal failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Make sure the dev server at ${file} is running and reachable, then run \`interactive-ui ${file}\` to open a fresh session. `
+          : `${count} fatal failure${count === 1 ? "" : "s"} arrived alongside this final feedback - the review surface itself could not be used. Make sure the dev server at ${file} is running and reachable, then run \`critique-axi ${file}\` to open a fresh session. `
         : "";
     if (endedBy === "user") {
       const reopenNote =
         count > 0
           ? ""
-          : ` Only run \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
+          : ` Only run \`critique-axi ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
       return `${failureNote}${attachmentNote}${sourceNote}This was the last feedback before the user ended the session. Stop polling ${file} and do not reopen it - deliver any remaining updates directly in this conversation instead.${reopenNote}`;
     }
-    return `${failureNote}${attachmentNote}${sourceNote}This was the last feedback before the session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
+    return `${failureNote}${attachmentNote}${sourceNote}This was the last feedback before the session ended. Stop polling ${file}. Deliver any remaining updates directly in this conversation, or run \`critique-axi ${file}\` to open a fresh session if the user needs further visual review.`;
   }
   const prefix =
     count > 0
       ? artifactFailuresPrefix(file, artifactFailures)
       : `Apply the requested changes to the app's source - edit whatever file renders the annotated element. Never edit the served HTML directly; there is no file to edit here, only the running app. Your dev server's own hot-reload will update the review view automatically once you save. `;
-  return `${prefix}${attachmentNote}${sourceNote}Do not respond to the user just yet. Now you must run \`interactive-ui poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms unless the user ended the session. The poll waits silently until the user sends more feedback or ends the session - never kill it. ${pollExecutionGuidance({ agent })}`;
+  return `${prefix}${attachmentNote}${sourceNote}Do not respond to the user just yet. Now you must run \`critique-axi poll ${file} --agent-reply "<message for the user>"\` without --timeout-ms unless the user ended the session. The poll waits silently until the user sends more feedback or ends the session - never kill it. ${pollExecutionGuidance({ agent })}`;
 }
 
 // The narrow fatal path. Ordinary layout findings never reach the poll: they wait in the user's
@@ -377,20 +377,20 @@ function artifactFailuresPrefix(file, artifactFailures) {
     .map((failure) => `${failure.kind}: ${failure.detail}`)
     .slice(0, 5)
     .join("; ");
-  return `${count} fatal failure${plural} detected - the review surface could not be used (${details}). Make sure the dev server at ${file} is running and reachable, then re-check in the browser - interactive-ui reconnects automatically once it responds, so you do not need to re-run \`interactive-ui ${file}\` for this. `;
+  return `${count} fatal failure${plural} detected - the review surface could not be used (${details}). Make sure the dev server at ${file} is running and reachable, then re-check in the browser - critique-axi reconnects automatically once it responds, so you do not need to re-run \`critique-axi ${file}\` for this. `;
 }
 
 function createEndedNextStep(file, endedBy) {
   if (endedBy === "user") {
-    return `The user ended this session. Stop polling ${file} - do not run \`interactive-ui ${file}\` to reopen it. Deliver any remaining updates directly in this conversation instead. Only reopen with \`interactive-ui ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
+    return `The user ended this session. Stop polling ${file} - do not run \`critique-axi ${file}\` to reopen it. Deliver any remaining updates directly in this conversation instead. Only reopen with \`critique-axi ${file} --reopen\` if the user explicitly asks for further review or something genuinely important needs their visual attention.`;
   }
-  return `The review session for ${file} has ended. Stop polling. Deliver any remaining updates directly in this conversation, or run \`interactive-ui ${file}\` to open a fresh session if the user needs further visual review.`;
+  return `The review session for ${file} has ended. Stop polling. Deliver any remaining updates directly in this conversation, or run \`critique-axi ${file}\` to open a fresh session if the user needs further visual review.`;
 }
 
 async function endCommand(args) {
   const rawUrl = firstPositionalArg(args);
   if (!rawUrl) {
-    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `interactive-ui end <url>`"]);
+    throw new AxiError("A URL is required", "VALIDATION_ERROR", ["Run `critique-axi end <url>`"]);
   }
   const { origin } = canonicalTarget(rawUrl);
   const baseUrl = await ensureServer();
@@ -398,7 +398,7 @@ async function endCommand(args) {
   return { session: { url: origin, status: response.status || "ended" } };
 }
 
-// Explicitly shut down the running interactive-ui server. Unlike `end` (which closes a single
+// Explicitly shut down the running critique-axi server. Unlike `end` (which closes a single
 // session), this stops the background process so it stops dangling between sessions.
 export async function stopCommand(args) {
   const port = Number(flagValue(args, "--port") || defaultPort());
@@ -423,7 +423,7 @@ export async function shutdownServerOnPort(
     return { server: { status: "not-running", port } };
   }
   if (!(await canControlServerOnPort(port, health, processMatchesInteractiveUi))) {
-    return { server: { status: "not-interactive-ui", port } };
+    return { server: { status: "not-critique-axi", port } };
   }
   await shutdownRequester(baseUrl);
   let freed = await portFreeWaiter(baseUrl, 3000);
@@ -437,8 +437,8 @@ export async function shutdownServerOnPort(
 async function setupCommand(args) {
   if (args.length !== 1 || (args[0] !== "hooks" && args[0] !== "plugin")) {
     throw new AxiError("Unknown setup action", "VALIDATION_ERROR", [
-      "Run `interactive-ui setup hooks`",
-      "Run `interactive-ui setup plugin`",
+      "Run `critique-axi setup hooks`",
+      "Run `critique-axi setup plugin`",
     ]);
   }
 
@@ -446,9 +446,9 @@ async function setupCommand(args) {
 
   const errors = [];
   installSessionStartHooks({
-    marker: "interactive-ui",
-    binaryNames: ["interactive-ui"],
-    distEntrypoints: ["dist/cli.mjs", "bin/interactive-ui.js"],
+    marker: "critique-axi",
+    binaryNames: ["critique-axi"],
+    distEntrypoints: ["dist/cli.mjs", "bin/critique-axi.js"],
     homeDir: resolveHookHomeDir(),
     onError: (message) => errors.push(message),
   });
@@ -458,14 +458,14 @@ async function setupCommand(args) {
   });
 
   if (errors.length > 0) {
-    throw new AxiError("Failed to install interactive-ui agent hooks", "SERVER_ERROR", errors);
+    throw new AxiError("Failed to install critique-axi agent hooks", "SERVER_ERROR", errors);
   }
 
   return {
     hooks: { status: "installed", integrations: "Claude Code, Codex, OpenCode, GitHub Copilot CLI" },
     help: [
-      "Restart your agent session to receive interactive-ui ambient context",
-      "Run `interactive-ui setup plugin` to also register the Agent Plugin in VS Code, Cursor, and GitHub Copilot CLI",
+      "Restart your agent session to receive critique-axi ambient context",
+      "Run `critique-axi setup plugin` to also register the Agent Plugin in VS Code, Cursor, and GitHub Copilot CLI",
     ],
   };
 }
@@ -483,9 +483,9 @@ async function setupPluginCommand() {
   const pluginRoot = resolvePluginRoot();
   const manifest = readPluginManifest(pluginRoot);
   if (!manifest) {
-    throw new AxiError("No plugin.json found in the interactive-ui package", "SERVER_ERROR", [
+    throw new AxiError("No plugin.json found in the critique-axi package", "SERVER_ERROR", [
       `Expected a manifest at ${path.join(pluginRoot, "plugin.json")}`,
-      "Reinstall interactive-ui, or run `npm run build:plugin` when working from a source checkout",
+      "Reinstall critique-axi, or run `npm run build:plugin` when working from a source checkout",
     ]);
   }
 
@@ -497,7 +497,7 @@ async function setupPluginCommand() {
 
   const help = ["Restart or reload each client so it discovers the plugin"];
   if (clients.some((client) => client.status === "absent")) {
-    help.push("Absent clients are skipped; re-run `interactive-ui setup plugin` after installing one");
+    help.push("Absent clients are skipped; re-run `critique-axi setup plugin` after installing one");
   }
   if (clients.some((client) => client.status === "manual")) {
     help.push(`Register the plugin root manually where noted: ${pluginRoot}`);
@@ -701,7 +701,7 @@ export function resolveCopilotHookDir(env = process.env, homeDir = resolveHookHo
   return path.join(env.COPILOT_HOME || path.join(homeDir, ".copilot"), "hooks");
 }
 
-export function createCopilotCliAmbientContextScript(command = "interactive-ui") {
+export function createCopilotCliAmbientContextScript(command = "critique-axi") {
   return [
     'const { spawnSync } = require("node:child_process");',
     `const command = ${JSON.stringify(command)};`,
@@ -709,12 +709,12 @@ export function createCopilotCliAmbientContextScript(command = "interactive-ui")
     'const detail = result.error ? result.error.message : (result.stderr || result.stdout || "exit " + (result.status ?? "unknown"));',
     "const text = String(result.status === 0 ? result.stdout : detail).trim();",
     'if (!text) { console.log("{}"); process.exit(0); }',
-    'const prefix = result.status === 0 ? "## AXI ambient context: interactive-ui\\n" : "## AXI ambient context: interactive-ui\\nerror: interactive-ui ambient context failed: ";',
+    'const prefix = result.status === 0 ? "## AXI ambient context: critique-axi\\n" : "## AXI ambient context: critique-axi\\nerror: critique-axi ambient context failed: ";',
     "console.log(JSON.stringify({ additionalContext: prefix + text }));",
   ].join(" ");
 }
 
-export function createCopilotCliSessionStartHook(command = "interactive-ui", timeoutSec = 10) {
+export function createCopilotCliSessionStartHook(command = "critique-axi", timeoutSec = 10) {
   const script = createCopilotCliAmbientContextScript(command);
   return {
     type: "command",
@@ -751,11 +751,11 @@ export function computeCopilotCliHookUpdate(settings, hook = createCopilotCliSes
 
 export function installCopilotCliSessionStartHook({
   hookDir = resolveCopilotHookDir(),
-  command = "interactive-ui",
+  command = "critique-axi",
   timeoutSec = 10,
   onError = undefined,
 } = {}) {
-  const target = path.join(hookDir, "interactive-ui.json");
+  const target = path.join(hookDir, "critique-axi.json");
   try {
     mkdirSync(path.dirname(target), { recursive: true });
     const current = existsSync(target) ? JSON.parse(readFileSync(target, "utf8")) : {};
@@ -778,7 +778,7 @@ function isManagedCopilotCliHook(entry) {
     typeof entry === "object" &&
     (typeof entry.bash === "string" || typeof entry.powershell === "string" || typeof entry.command === "string") &&
     [entry.bash, entry.powershell, entry.command].some(
-      (value) => typeof value === "string" && value.includes("interactive-ui"),
+      (value) => typeof value === "string" && value.includes("critique-axi"),
     )
   );
 }
@@ -797,7 +797,7 @@ function deepEqual(a, b) {
 
 async function serverCommand(args) {
   const port = Number(flagValue(args, "--port") || defaultPort());
-  const debug = args.includes("--verbose") || process.env.INTERACTIVE_UI_DEBUG === "1";
+  const debug = args.includes("--verbose") || process.env.CRITIQUE_AXI_DEBUG === "1";
   const server = await serve({ port, stateFile: stateFile(), version: VERSION, debug });
   await server.done;
   return "";
@@ -817,8 +817,8 @@ async function ensureServer({ forceRestart = false } = {}) {
   }
   if (existing) {
     if (!(await canControlServerOnPort(port, existing, processOnPortMatchesInteractiveUi))) {
-      throw new AxiError(`Port ${port} is occupied by a server that is not interactive-ui`, "SERVER_ERROR", [
-        `Stop the process using port ${port}, or set INTERACTIVE_UI_PORT to another port`,
+      throw new AxiError(`Port ${port} is occupied by a server that is not critique-axi`, "SERVER_ERROR", [
+        `Stop the process using port ${port}, or set CRITIQUE_AXI_PORT to another port`,
       ]);
     }
     // Stale server from an older release is squatting on the port. Ask it to shut down
@@ -844,8 +844,8 @@ async function ensureServer({ forceRestart = false } = {}) {
     }
     await delay(100);
   }
-  throw new AxiError("interactive-ui server did not start", "SERVER_ERROR", [
-    `Run \`interactive-ui server --port ${port}\` to inspect server startup`,
+  throw new AxiError("critique-axi server did not start", "SERVER_ERROR", [
+    `Run \`critique-axi server --port ${port}\` to inspect server startup`,
   ]);
 }
 
@@ -855,7 +855,7 @@ async function ensureServer({ forceRestart = false } = {}) {
 // to step aside.
 export function shouldRestartServer(currentVersion, healthBody, forceRestart = false) {
   if (!healthBody || typeof healthBody !== "object") return false;
-  if (forceRestart && healthBody.app === "interactive-ui") return true;
+  if (forceRestart && healthBody.app === "critique-axi") return true;
   if (typeof healthBody.version !== "string" || healthBody.version === "") return true;
   return healthBody.version !== currentVersion;
 }
@@ -872,13 +872,13 @@ function localSourceServerExists() {
 export function shouldKillProcessOnPort(currentVersion, healthBody) {
   if (!healthBody || typeof healthBody !== "object") return false;
   if (typeof healthBody.version !== "string" || healthBody.version === "") return true;
-  if (healthBody.app !== "interactive-ui") return false;
+  if (healthBody.app !== "critique-axi") return false;
   return healthBody.version !== currentVersion;
 }
 
 async function canControlServerOnPort(port, healthBody, processMatchesInteractiveUi) {
   if (!healthBody || typeof healthBody !== "object") return false;
-  if (healthBody.app === "interactive-ui") return true;
+  if (healthBody.app === "critique-axi") return true;
   if (typeof healthBody.version === "string" && healthBody.version !== "") return false;
   return processMatchesInteractiveUi(port);
 }
@@ -912,7 +912,7 @@ async function waitForPortFree(baseUrl, timeoutMs) {
 
 // Last-resort fallback for the bootstrap upgrade case: a pre-handshake server is squatting
 // on the port and doesn't expose /shutdown, so we resolve its PID via lsof and SIGTERM it.
-// macOS/Linux only - Windows users would need to kill manually, but interactive-ui isn't
+// macOS/Linux only - Windows users would need to kill manually, but critique-axi isn't
 // shipped for Windows today.
 function killProcessOnPort(port) {
   try {
@@ -941,7 +941,7 @@ function processOnPortMatchesInteractiveUi(port) {
       const pid = Number(line.trim());
       if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
       const command = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
-      if (command.status === 0 && /interactive-ui/.test(command.stdout)) {
+      if (command.status === 0 && /critique-axi/.test(command.stdout)) {
         return true;
       }
     }
@@ -969,11 +969,11 @@ async function startServer(port) {
 }
 
 // The detached server child must point at a node-executable entry that actually invokes
-// run(). In source layout that's `../bin/interactive-ui.js` (which calls run on import). In the
+// run(). In source layout that's `../bin/critique-axi.js` (which calls run on import). In the
 // published bundle, only `dist/cli.mjs` ships and it self-invokes via the bundled bin
 // wrapper. Pick whichever exists.
 export function resolveServerEntry() {
-  const binEntry = fileURLToPath(new URL("../bin/interactive-ui.js", import.meta.url));
+  const binEntry = fileURLToPath(new URL("../bin/critique-axi.js", import.meta.url));
   if (existsSync(binEntry)) return binEntry;
   return fileURLToPath(import.meta.url);
 }
@@ -989,7 +989,7 @@ export function createServerSpawnOptions(logFd = null) {
   return {
     detached: true,
     stdio,
-    env: { ...process.env, INTERACTIVE_UI_NO_OPEN: "1" },
+    env: { ...process.env, CRITIQUE_AXI_NO_OPEN: "1" },
   };
 }
 
@@ -1008,7 +1008,7 @@ export async function fetchJson(url, { retries = 0, retryDelayMs = 250 } = {}) {
 
   if (!response) throw serverConnectionError();
   if (!response.ok) {
-    throw new AxiError(`interactive-ui request failed: ${response.status}`, "SERVER_ERROR");
+    throw new AxiError(`critique-axi request failed: ${response.status}`, "SERVER_ERROR");
   }
   try {
     return await response.json();
@@ -1029,22 +1029,22 @@ async function postJson(url, body) {
     throw serverConnectionError();
   }
   if (!response.ok) {
-    throw new AxiError(`interactive-ui request failed: ${response.status}`, "SERVER_ERROR");
+    throw new AxiError(`critique-axi request failed: ${response.status}`, "SERVER_ERROR");
   }
   return response.json();
 }
 
 function serverConnectionError() {
-  return new AxiError("interactive-ui server connection failed", "SERVER_ERROR", [
-    "Run `interactive-ui server --verbose` or inspect `~/.interactive-ui/server.log` (`INTERACTIVE_UI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
-    "Re-run the last `interactive-ui poll <url>` command after the server is healthy",
+  return new AxiError("critique-axi server connection failed", "SERVER_ERROR", [
+    "Run `critique-axi server --verbose` or inspect `~/.critique-axi/server.log` (`CRITIQUE_AXI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
+    "Re-run the last `critique-axi poll <url>` command after the server is healthy",
   ]);
 }
 
 function pollResponseInterruptedError() {
-  return new AxiError("interactive-ui poll response was interrupted", "SERVER_ERROR", [
-    "Run `interactive-ui server --verbose` or inspect `~/.interactive-ui/server.log` (`INTERACTIVE_UI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
-    "Re-run the last `interactive-ui poll <url>` command after the server is healthy",
+  return new AxiError("critique-axi poll response was interrupted", "SERVER_ERROR", [
+    "Run `critique-axi server --verbose` or inspect `~/.critique-axi/server.log` (`CRITIQUE_AXI_STATE_DIR/server.log` when set) for server startup or crash diagnostics",
+    "Re-run the last `critique-axi poll <url>` command after the server is healthy",
   ]);
 }
 
@@ -1095,16 +1095,16 @@ export function getCommandHelp(command, { agent = "generic" } = {}) {
 }
 
 function createTopLevelHelp({ agent = "generic" } = {}) {
-  return `interactive-ui - annotate and give feedback on a running app's UI\n\nUsage:\n  interactive-ui\n  interactive-ui <url> [--no-open] [--reopen]\n  interactive-ui poll <url> [--agent-reply "..."]\n  interactive-ui end <url>\n  interactive-ui stop\n  interactive-ui setup hooks\n  interactive-ui setup plugin\n\nNote: poll long-polls indefinitely by default until the user sends feedback or ends the session, staying silent while it waits - never kill it. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}\n\n`;
+  return `critique-axi - annotate and give feedback on a running app's UI\n\nUsage:\n  critique-axi\n  critique-axi <url> [--no-open] [--reopen]\n  critique-axi poll <url> [--agent-reply "..."]\n  critique-axi end <url>\n  critique-axi stop\n  critique-axi setup hooks\n  critique-axi setup plugin\n\nNote: poll long-polls indefinitely by default until the user sends feedback or ends the session, staying silent while it waits - never kill it. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE}\n\n`;
 }
 
 function createCommandHelp({ agent = "generic" } = {}) {
   return {
-    open: `Usage: interactive-ui <url> [--no-open] [--reopen]\n\nOpen or resume a review session on a running dev server. Use --no-open when you need to ensure the server/session exists without opening another browser window. If the user explicitly ended the session from the browser, this refuses to reopen it and returns guidance instead - pass --reopen to force it open when the user asks for further review or something important needs their visual attention. Sessions ended by the agent (\`interactive-ui end\`) reopen normally without the flag.\n`,
-    poll: `Usage: interactive-ui poll <url> [--agent-reply "..."]\n\nThis command long-polls indefinitely for queued user prompts. It stays silent while it waits - that is normal, never kill it. The only response that arrives without user action is artifact_failures - a fatal failure that made the review surface itself unusable. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} Use --agent-reply after applying prior feedback to display your response before waiting again. ${POLL_SEND_AND_END_RULE}\n`,
-    end: `Usage: interactive-ui end <url>\n\nEnd a session as the agent. A session ended this way still reopens normally on the next \`interactive-ui <url>\`, unlike a user ending it from the browser, which requires --reopen.\n`,
-    stop: `Usage: interactive-ui stop [--port <port>]\n\nShut down the background interactive-ui server. The server also stops itself when no browser or poll has been connected for a while (INTERACTIVE_UI_IDLE_TIMEOUT_MS, default 30m) and immediately when the last session ends with nothing connected.\n`,
-    setup: `Usage: interactive-ui setup hooks\n       interactive-ui setup plugin\n\nhooks: install or repair agent SessionStart hooks for interactive-ui ambient context in Claude Code, Codex, OpenCode, and GitHub Copilot CLI. Restart your agent session afterward to receive the context. This is the primary integration - it carries live session state.\n\nplugin: register the installed interactive-ui package as an Agent Plugin (agent-plugins.org) in VS Code, Cursor, and GitHub Copilot CLI. The installed package directory is itself the plugin root, so nothing is downloaded and no marketplace is involved. Reload each client afterward. Codex users should use \`setup hooks\` instead.\n\nBoth actions are explicit opt-in, idempotent, and repair a stale path after a reinstall.\n`,
-    server: `Usage: interactive-ui server [--port 4388] [--verbose]\n\nRun the local interactive-ui server. Pass --verbose (or set INTERACTIVE_UI_DEBUG=1) to log session and proxy events to stderr. Detached server output is appended to ~/.interactive-ui/server.log, or INTERACTIVE_UI_STATE_DIR/server.log when set, for startup and crash diagnostics.\n\nINTERACTIVE_UI_HOST sets the bind address (default 127.0.0.1; a wildcard 0.0.0.0 or :: binds every interface). Binding beyond loopback exposes an unauthenticated server that can proxy your dev server's traffic to anything that can reach it, so only do so on a trusted network. INTERACTIVE_UI_LINK_HOST sets the hostname written into generated session links (default: the bind address, or loopback when bound to a wildcard). See README's Allowed hosts section for Host allowlisting and INTERACTIVE_UI_ALLOWED_HOSTS. INTERACTIVE_UI_NO_OPEN=1 (or --no-open) suppresses the local browser launch.\n`,
+    open: `Usage: critique-axi <url> [--no-open] [--reopen]\n\nOpen or resume a review session on a running dev server. Use --no-open when you need to ensure the server/session exists without opening another browser window. If the user explicitly ended the session from the browser, this refuses to reopen it and returns guidance instead - pass --reopen to force it open when the user asks for further review or something important needs their visual attention. Sessions ended by the agent (\`critique-axi end\`) reopen normally without the flag.\n`,
+    poll: `Usage: critique-axi poll <url> [--agent-reply "..."]\n\nThis command long-polls indefinitely for queued user prompts. It stays silent while it waits - that is normal, never kill it. The only response that arrives without user action is artifact_failures - a fatal failure that made the review surface itself unusable. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} Use --agent-reply after applying prior feedback to display your response before waiting again. ${POLL_SEND_AND_END_RULE}\n`,
+    end: `Usage: critique-axi end <url>\n\nEnd a session as the agent. A session ended this way still reopens normally on the next \`critique-axi <url>\`, unlike a user ending it from the browser, which requires --reopen.\n`,
+    stop: `Usage: critique-axi stop [--port <port>]\n\nShut down the background critique-axi server. The server also stops itself when no browser or poll has been connected for a while (CRITIQUE_AXI_IDLE_TIMEOUT_MS, default 30m) and immediately when the last session ends with nothing connected.\n`,
+    setup: `Usage: critique-axi setup hooks\n       critique-axi setup plugin\n\nhooks: install or repair agent SessionStart hooks for critique-axi ambient context in Claude Code, Codex, OpenCode, and GitHub Copilot CLI. Restart your agent session afterward to receive the context. This is the primary integration - it carries live session state.\n\nplugin: register the installed critique-axi package as an Agent Plugin (agent-plugins.org) in VS Code, Cursor, and GitHub Copilot CLI. The installed package directory is itself the plugin root, so nothing is downloaded and no marketplace is involved. Reload each client afterward. Codex users should use \`setup hooks\` instead.\n\nBoth actions are explicit opt-in, idempotent, and repair a stale path after a reinstall.\n`,
+    server: `Usage: critique-axi server [--port 4388] [--verbose]\n\nRun the local critique-axi server. Pass --verbose (or set CRITIQUE_AXI_DEBUG=1) to log session and proxy events to stderr. Detached server output is appended to ~/.critique-axi/server.log, or CRITIQUE_AXI_STATE_DIR/server.log when set, for startup and crash diagnostics.\n\nCRITIQUE_AXI_HOST sets the bind address (default 127.0.0.1; a wildcard 0.0.0.0 or :: binds every interface). Binding beyond loopback exposes an unauthenticated server that can proxy your dev server's traffic to anything that can reach it, so only do so on a trusted network. CRITIQUE_AXI_LINK_HOST sets the hostname written into generated session links (default: the bind address, or loopback when bound to a wildcard). See README's Allowed hosts section for Host allowlisting and CRITIQUE_AXI_ALLOWED_HOSTS. CRITIQUE_AXI_NO_OPEN=1 (or --no-open) suppresses the local browser launch.\n`,
   };
 }

@@ -6,8 +6,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 
-process.env.INTERACTIVE_UI_HOST = "127.0.0.1";
-process.env.INTERACTIVE_UI_LINK_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_HOST = "127.0.0.1";
+process.env.CRITIQUE_AXI_LINK_HOST = "127.0.0.1";
 
 import {
   allowsAllHosts,
@@ -74,7 +74,7 @@ function artifactMutation(load, body = {}) {
 }
 
 function chromeSessionData(html) {
-  const match = String(html).match(/<script id="iui-session" type="application\/json">([\s\S]*?)<\/script>/);
+  const match = String(html).match(/<script id="critique-session" type="application\/json">([\s\S]*?)<\/script>/);
   assert.ok(match);
   return JSON.parse(match[1]);
 }
@@ -124,7 +124,7 @@ test("server serves chrome browser behavior from a dedicated source file", async
   const html = createChromeHtml({ key: "abc", target: "http://localhost:3000", entry_path: "/" });
 
   assert.match(source, /chrome-client\.js/);
-  assert.match(html, /<script id="iui-session" type="application\/json">/);
+  assert.match(html, /<script id="critique-session" type="application\/json">/);
   assert.match(html, /<script src="\/chrome-client\.js"><\/script>/);
   assert.doesNotMatch(html, /<script>\s*const key=/);
 });
@@ -175,7 +175,7 @@ test("artifact SDK uses a custom annotation card instead of browser prompts", ()
   const js = createSdkJs("abc");
 
   assert.doesNotMatch(js, /window\.prompt/);
-  assert.match(js, /iui-annotation-card/);
+  assert.match(js, /critique-annotation-card/);
   assert.match(js, /textarea/);
 });
 
@@ -189,8 +189,8 @@ test("artifact SDK ignores its own annotation UI", () => {
   const js = createSdkJs("abc");
 
   assert.match(js, /function isInteractiveUiElement/);
-  assert.match(js, /closest\(["']\[data-interactive-ui\]["']\)/);
-  assert.match(js, /data-interactive-ui/);
+  assert.match(js, /closest\(["']\[data-critique\]["']\)/);
+  assert.match(js, /data-critique/);
 });
 
 test("artifact SDK isolates its own annotation UI in Shadow DOM", () => {
@@ -198,7 +198,7 @@ test("artifact SDK isolates its own annotation UI in Shadow DOM", () => {
 
   assert.match(js, /attachShadow\(\{\s*mode:\s*["']open["'],?\s*\}\)/);
   assert.match(js, /:host\{all:initial/);
-  assert.match(js, /iui-annotation-root/);
+  assert.match(js, /critique-annotation-root/);
 });
 
 test("annotation card does not block its own Queue button", () => {
@@ -245,7 +245,7 @@ test("annotation hover remains active while another element is selected", () => 
 test("annotation mode forces the artifact cursor to default", () => {
   const js = createSdkJs("abc");
 
-  assert.match(js, /iui-cursor-style/);
+  assert.match(js, /critique-cursor-style/);
   assert.match(js, /cursor:default!important/);
   assert.match(js, /setAnnotationMode\(enabled\)/);
 });
@@ -257,12 +257,12 @@ test("artifact SDK registers a capture-phase document keydown listener for the m
   assert.match(js, /function isModeToggleHotkeyEvent\(event\)/);
   assert.match(js, /if \(!isModeToggleHotkeyEvent\(event\)\) return;/);
   assert.match(js, /function postArtifactMessage\(type,\s*payload\s*=\s*\{\}\)/);
-  assert.match(js, /postArtifactMessage\("iui:toggleAnnotationMode"\)/);
+  assert.match(js, /postArtifactMessage\("critique:toggleAnnotationMode"\)/);
   // Registered with the capture flag so it fires regardless of where focus is inside the
   // sandboxed artifact document, without a duplicate call sneaking in un-captured.
   assert.match(
     js,
-    /document\.addEventListener\(\s*"keydown",\s*\(event\) => \{\s*if \(!isModeToggleHotkeyEvent\(event\)\) return;\s*event\.preventDefault\(\);\s*postArtifactMessage\("iui:toggleAnnotationMode"\);\s*\},\s*true,?\s*\);/,
+    /document\.addEventListener\(\s*"keydown",\s*\(event\) => \{\s*if \(!isModeToggleHotkeyEvent\(event\)\) return;\s*event\.preventDefault\(\);\s*postArtifactMessage\("critique:toggleAnnotationMode"\);\s*\},\s*true,?\s*\);/,
   );
 });
 
@@ -277,7 +277,7 @@ test("chrome client toggles annotation mode via Cmd/Ctrl+I and on request from t
   assert.match(js, /function isModeToggleHotkeyEvent\(event\)/);
   assert.match(js, /function toggleAnnotationMode\(\)/);
   assert.match(js, /annotationSwitch\.onclick = toggleAnnotationMode;/);
-  assert.match(js, /if \(msg\.type === "iui:toggleAnnotationMode"\) toggleAnnotationMode\(\);/);
+  assert.match(js, /if \(msg\.type === "critique:toggleAnnotationMode"\) toggleAnnotationMode\(\);/);
   assert.match(
     js,
     /document\.addEventListener\(\s*"keydown",\s*\(event\) => \{\s*if \(!isModeToggleHotkeyEvent\(event\)\) return;\s*event\.preventDefault\(\);\s*toggleAnnotationMode\(\);\s*\},\s*true,?\s*\);/,
@@ -295,12 +295,9 @@ test("artifact SDK lets marked feedback controls handle their own clicks", () =>
   const js = createSdkJs("abc");
 
   assert.match(js, /function isInteractiveUiAction/);
-  assert.match(js, /closest\(["']\[data-interactive-ui-action\]["']\)/);
+  assert.match(js, /closest\(["']\[data-critique-action\]["']\)/);
   assert.match(js, /isInteractiveUiAction\(event\.target\)/);
-  assert.match(
-    js,
-    /\[data-interactive-ui-action\],[^{}]*\[data-interactive-ui-action\] \*\{cursor:pointer!important\}/,
-  );
+  assert.match(js, /\[data-critique-action\],[^{}]*\[data-critique-action\] \*\{cursor:pointer!important\}/);
 });
 
 test("artifact SDK lets native form controls handle their own clicks", () => {
@@ -352,7 +349,7 @@ test("annotation card title renders selected tag as an html element name", () =>
   assert.match(js, /"Annotate &lt;" \+ c\.tag \+ "&gt;"/);
 });
 
-test("annotation card shadow styles use the interactive-ui design-system variables", () => {
+test("annotation card shadow styles use the critique-axi design-system variables", () => {
   const js = createSdkJs("abc");
 
   assert.match(js, /--ink-900:#0f1115/);
@@ -381,7 +378,7 @@ test("annotate switch shows a brass track and ink knob when enabled", async () =
   assert.match(js, /annotationSwitch\.setAttribute\("aria-pressed", String\(annotation\)\)/);
 });
 
-test("chrome declares the interactive-ui design-system tokens", async () => {
+test("chrome declares the critique-axi design-system tokens", async () => {
   const css = await chromeCssSource();
 
   assert.match(css, /--ink-900:#0f1115/);
@@ -402,10 +399,10 @@ test("chrome declares the interactive-ui design-system tokens", async () => {
 test("artifact SDK uses design-token aliases for annotation highlight and shadow UI", () => {
   const js = createSdkJs("abc");
 
-  assert.match(js, /--iui-accent:#f4c95d/);
-  assert.match(js, /--iui-annotate-outline:2px solid var\(--iui-accent\)/);
-  assert.match(js, /el\.style\.outline\s*=\s*["']var\(--iui-annotate-outline,2px solid #f4c95d\)["']/);
-  assert.match(js, /el\.style\.outlineOffset\s*=\s*["']var\(--iui-annotate-offset,2px\)["']/);
+  assert.match(js, /--critique-accent:#f4c95d/);
+  assert.match(js, /--critique-annotate-outline:2px solid var\(--critique-accent\)/);
+  assert.match(js, /el\.style\.outline\s*=\s*["']var\(--critique-annotate-outline,2px solid #f4c95d\)["']/);
+  assert.match(js, /el\.style\.outlineOffset\s*=\s*["']var\(--critique-annotate-offset,2px\)["']/);
   assert.match(js, /--fg-faint:var\(--steel-300\)/);
   assert.match(js, /textarea::placeholder\{color:var\(--fg-faint\)\}/);
   assert.doesNotMatch(js, /placeholder\{color:#aeb6c6\}/);
@@ -431,7 +428,7 @@ test("chrome top bar follows the design mock wordmark and overflow menu treatmen
   const html = createChromeHtml({ key: "abc", target: "http://localhost:3000", entry_path: "/" });
   const css = await chromeCssSource();
 
-  assert.match(html, /class="brand-mark">interactive-ui/);
+  assert.match(html, /class="brand-mark">critique-axi/);
   assert.match(css, /font-family:var\(--font-serif\)/);
   assert.match(css, /letter-spacing:\.18em/);
   assert.match(html, /class="more-button" id="moreButton"/);
@@ -725,10 +722,10 @@ test("artifact SDK reports its scroll position and restores it on request", () =
   const js = createSdkJs("abc");
 
   assert.match(js, /addEventListener\(\s*["']scroll["']/);
-  assert.match(js, /postArtifactMessage\(["']iui:scroll["']/);
+  assert.match(js, /postArtifactMessage\(["']critique:scroll["']/);
   assert.match(js, /window\.scrollX/);
   assert.match(js, /window\.scrollY/);
-  assert.match(js, /msg\.type === ["']iui:restoreScroll["']/);
+  assert.match(js, /msg\.type === ["']critique:restoreScroll["']/);
   assert.match(js, /window\.scrollTo\(/);
 });
 
@@ -736,8 +733,8 @@ test("chrome remembers the artifact scroll position across reloads", async () =>
   const js = await chromeClientSource();
 
   assert.match(js, /let lastScroll = \{ x: 0, y: 0 \}/);
-  assert.match(js, /msg\.type === ["']iui:scroll["']/);
-  assert.match(js, /type:\s*["']iui:restoreScroll["']/);
+  assert.match(js, /msg\.type === ["']critique:scroll["']/);
+  assert.match(js, /type:\s*["']critique:restoreScroll["']/);
   assert.match(js, /x:\s*lastScroll\.x,\s*y:\s*lastScroll\.y/);
 });
 
@@ -759,7 +756,7 @@ test("chrome waits for the replacement server before version-driven reload", asy
 test("chrome restores queued prompts from tab storage after reload", async () => {
   const js = await chromeClientSource();
 
-  assert.match(js, /interactive-ui:queued:/);
+  assert.match(js, /critique-axi:queued:/);
   assert.match(js, /function loadQueuedPrompts\(\)/);
   assert.match(js, /const queued = loadQueuedPrompts\(\)/);
   assert.match(js, /sessionStorage\.getItem\(queueStorageKey\)/);
@@ -796,7 +793,7 @@ test("chrome submits prompts queued during an in-flight submit", async () => {
 });
 
 test("/health reports the server version so clients can detect upgrades", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const res = await fetch(`http://127.0.0.1:${server.port}/health`);
@@ -810,7 +807,7 @@ test("/health reports the server version so clients can detect upgrades", async 
 });
 
 test("session URLs use the same IPv4 loopback host the server binds", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -830,7 +827,7 @@ test("session URLs use the same IPv4 loopback host the server binds", async () =
 });
 
 test("session URLs use the configured linkHost while binding to loopback", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({
     port: 0,
@@ -883,7 +880,7 @@ function rawRequest(port, pathname, { method = "GET", host, headers = {}, body }
 }
 
 test("loopback server rejects forged non-loopback Host headers (DNS rebinding)", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -945,7 +942,7 @@ test("loopback server rejects forged non-loopback Host headers (DNS rebinding)",
 // learned the (path-derived, non-secret) session key could inject prompts the
 // agent then received as the reviewer's own instructions.
 test("POST /api/:key/prompts rejects non-same-origin callers and queues nothing", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   const base = `http://127.0.0.1:${server.port}`;
@@ -1001,7 +998,7 @@ test("POST /api/:key/prompts rejects non-same-origin callers and queues nothing"
 });
 
 test("proxied same-origin prompt submissions use only an allowlisted forwarded origin", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({
     port: 0,
@@ -1070,7 +1067,7 @@ test("proxied same-origin prompt submissions use only an allowlisted forwarded o
 });
 
 test("wildcard hosts accept proxied prompts but still reject malformed authorities", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({
     port: 0,
@@ -1131,7 +1128,7 @@ test("wildcard hosts accept proxied prompts but still reject malformed authoriti
 // Regression: with no framing headers an attacker page could frame the chrome
 // to obtain a window handle to it (and a clickjacking surface over Send).
 test("the session chrome page refuses to be framed", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   const base = `http://127.0.0.1:${server.port}`;
@@ -1161,7 +1158,7 @@ test("the session chrome page refuses to be framed", async () => {
 });
 
 test("loopback server honors the configured link host but still rejects others", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({
     port: 0,
     stateFile: path.join(dir, "state.json"),
@@ -1185,7 +1182,7 @@ test("loopback server honors the configured link host but still rejects others",
 });
 
 test("server allows explicitly configured extra hosts and still rejects others", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({
     port: 0,
     stateFile: path.join(dir, "state.json"),
@@ -1208,7 +1205,7 @@ test("server allows explicitly configured extra hosts and still rejects others",
 });
 
 test("server validates X-Forwarded-Host so it works behind a reverse proxy", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({
     port: 0,
     stateFile: path.join(dir, "state.json"),
@@ -1260,7 +1257,7 @@ test("server validates X-Forwarded-Host so it works behind a reverse proxy", asy
 });
 
 test("a '*' entry in allowedHosts disables the Host guard entirely", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({
     port: 0,
     stateFile: path.join(dir, "state.json"),
@@ -1370,7 +1367,7 @@ test("allowsAllHosts detects the '*' opt-out sentinel", () => {
 });
 
 test("serve rejects fast when the bind host is unavailable", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   try {
     await assert.rejects(
       serve({
@@ -1390,7 +1387,7 @@ test("serve rejects fast when the bind host is unavailable", async () => {
 });
 
 test("a fatal artifact failure still wakes the poll without user action", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1427,7 +1424,7 @@ test("a fatal artifact failure still wakes the poll without user action", async 
 });
 
 test("the artifact revision advances on each begun artifact load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1455,7 +1452,7 @@ test("the artifact revision advances on each begun artifact load", async () => {
 });
 
 test("the artifact availability probe does not advance the artifact revision", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1480,7 +1477,7 @@ test("the artifact availability probe does not advance the artifact revision", a
 });
 
 test("an older overlapping begin request cannot replace the current epoch", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1518,7 +1515,7 @@ test("an older overlapping begin request cannot replace the current epoch", asyn
 });
 
 test("begin-load requires the current chrome handoff before any first or direct load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1563,7 +1560,7 @@ test("begin-load requires the current chrome handoff before any first or direct 
 });
 
 test("reopening a session preserves the existing chrome handoff and artifact load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1608,7 +1605,7 @@ test("reopening a session preserves the existing chrome handoff and artifact loa
 });
 
 test("same-origin chrome handoff recovery issues a usable reviewer token", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1643,7 +1640,7 @@ test("same-origin chrome handoff recovery issues a usable reviewer token", async
 });
 
 test("a refreshed chrome receives a new handoff and establishes the newest load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const stateFile = path.join(dir, "state.json");
   const artifact = "http://localhost:5173";
   let server = await serve({ port: 0, stateFile, version: "9.9.9-test" });
@@ -1712,7 +1709,7 @@ test("a refreshed chrome receives a new handoff and establishes the newest load"
 });
 
 test("a newer begun load fences stale document and artifact mutations", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1770,7 +1767,7 @@ test("a newer begun load fences stale document and artifact mutations", async ()
 });
 
 test("long-poll sends heartbeat bytes before feedback arrives", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({
     port: 0,
@@ -1817,7 +1814,7 @@ test("long-poll sends heartbeat bytes before feedback arrives", async () => {
 });
 
 test("/chrome-client.js serves the extracted chrome client script", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const res = await fetch(`http://127.0.0.1:${server.port}/chrome-client.js`);
@@ -1834,7 +1831,7 @@ test("/chrome-client.js serves the extracted chrome client script", async () => 
 });
 
 test("/chrome.css serves the extracted chrome stylesheet", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const res = await fetch(`http://127.0.0.1:${server.port}/chrome.css`);
@@ -1854,7 +1851,7 @@ test("/chrome.css serves the extracted chrome stylesheet", async () => {
 });
 
 test("POST /shutdown stops the listener so the client can spawn a fresh server", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const res = await fetch(`http://127.0.0.1:${server.port}/shutdown`, { method: "POST" });
@@ -1868,13 +1865,13 @@ test("POST /shutdown stops the listener so the client can spawn a fresh server",
 
 test("resolveIdleTimeoutMs defaults, parses, and only explicit opt-outs disable", () => {
   assert.equal(resolveIdleTimeoutMs({}), 30 * 60_000);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "" }), 30 * 60_000);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "5000" }), 5000);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "0" }), null);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "off" }), null);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "-1" }), 30 * 60_000);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "30000ms" }), 30 * 60_000);
-  assert.equal(resolveIdleTimeoutMs({ INTERACTIVE_UI_IDLE_TIMEOUT_MS: "later" }), 30 * 60_000);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "" }), 30 * 60_000);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "5000" }), 5000);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "0" }), null);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "off" }), null);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "-1" }), 30 * 60_000);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "30000ms" }), 30 * 60_000);
+  assert.equal(resolveIdleTimeoutMs({ CRITIQUE_AXI_IDLE_TIMEOUT_MS: "later" }), 30 * 60_000);
 });
 
 async function expectDoneWithin(server, ms) {
@@ -1890,7 +1887,7 @@ async function expectDoneWithin(server, ms) {
 }
 
 test("server shuts itself down after the idle timeout with no connections", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const server = await serve({
     port: 0,
     stateFile: path.join(dir, "state.json"),
@@ -1907,7 +1904,7 @@ test("server shuts itself down after the idle timeout with no connections", asyn
 });
 
 test("an open SSE connection keeps the server alive past the idle timeout", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({
     port: 0,
@@ -1942,7 +1939,7 @@ test("an open SSE connection keeps the server alive past the idle timeout", asyn
 });
 
 test("ending the last open session shuts the server down", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -1966,7 +1963,7 @@ test("ending the last open session shuts the server down", async () => {
 });
 
 test("ending one of several sessions keeps the server running", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const first = "http://localhost:5175";
   const second = "http://localhost:5176";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
@@ -1995,7 +1992,7 @@ test("ending one of several sessions keeps the server running", async () => {
 });
 
 test("a user-initiated end via the keyed route blocks a plain reopen but honors reopen: true", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   // A second, never-ended session keeps the server from self-shutting-down once the first
   // session ends with nothing connected, so the later fetches below have a server to hit.
@@ -2050,7 +2047,7 @@ test("a user-initiated end via the keyed route blocks a plain reopen but honors 
 });
 
 test("an agent cleanup after a user end still blocks a plain reopen", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const keepAlive = "http://localhost:5174";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
@@ -2097,7 +2094,7 @@ test("an agent cleanup after a user end still blocks a plain reopen", async () =
 });
 
 test("an agent-initiated end via the file-based route reopens normally without the reopen flag", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   // A second, never-ended session keeps the server from self-shutting-down once the first
   // session ends with nothing connected, so the later fetches below have a server to hit.
@@ -2116,7 +2113,7 @@ test("an agent-initiated end via the file-based route reopens normally without t
       body: JSON.stringify({ url: artifact }),
     });
 
-    // `interactive-ui end <file>` uses the file-based route - agent-initiated.
+    // `critique-axi end <file>` uses the file-based route - agent-initiated.
     await fetch(`${base}/api/end`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -2140,7 +2137,7 @@ test("an agent-initiated end via the file-based route reopens normally without t
 });
 
 test("poll on an ended session reports who ended it", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   // A second, never-ended session keeps the server from self-shutting-down once the first
   // session ends with nothing connected, so the poll below has a server to hit.
@@ -2173,7 +2170,7 @@ test("poll on an ended session reports who ended it", async () => {
 });
 
 test("send-and-end prompt submissions wake active polls with ended attribution", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2221,7 +2218,7 @@ test("send-and-end prompt submissions wake active polls with ended attribution",
 });
 
 test("SSE agent-presence reflects waiting, listening, and working transitions", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2296,7 +2293,7 @@ test("SSE agent-presence reflects waiting, listening, and working transitions", 
 });
 
 test("SSE handshake reports waiting on a fresh session that never had a poll", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2330,7 +2327,7 @@ test("SSE handshake reports waiting on a fresh session that never had a poll", a
 });
 
 test("SSE agent-presence returns to waiting when a poll times out without feedback", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2360,7 +2357,7 @@ test("SSE agent-presence returns to waiting when a poll times out without feedba
 });
 
 test("SSE agent-presence returns to waiting when a poll disconnects without feedback", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2394,7 +2391,7 @@ test("SSE agent-presence returns to waiting when a poll disconnects without feed
 });
 
 test("SSE agent-presence returns to waiting when poll feedback storage fails", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const stateFile = path.join(dir, "state.json");
   const server = await serve({ port: 0, stateFile, version: "9.9.9-test" });
@@ -2444,7 +2441,7 @@ test("heartbeat long-poll errors close the stream without Express error handling
 });
 
 test("SSE agent-presence switches to working when poll immediately takes queued feedback", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2518,7 +2515,7 @@ test("SSE agent-presence switches to working when poll immediately takes queued 
 });
 
 test("SSE agent-presence resets to waiting after ending and reopening a session", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2565,7 +2562,7 @@ test("SSE agent-presence resets to waiting after ending and reopening a session"
 });
 
 test("SSE agent-presence returns to waiting after an agent reply", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2607,7 +2604,7 @@ test("SSE agent-presence returns to waiting after an agent reply", async () => {
 });
 
 test("SSE agent-presence stays working when resuming an open session", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-serve-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-serve-"));
   const artifact = "http://localhost:5173";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
@@ -2645,7 +2642,7 @@ test("SSE agent-presence stays working when resuming an open session", async () 
 });
 
 test("concurrent same-session opens create only one proxy", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-watch-race-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-watch-race-"));
   const artifact = "http://localhost:5173";
   const key = sessionKey(artifact);
   const stateFile = path.join(dir, "state.json");
@@ -2690,7 +2687,7 @@ test("concurrent same-session opens create only one proxy", async () => {
 });
 
 test("/health and / stay responsive after opening two back-to-back sessions", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-back-to-back-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-back-to-back-"));
   const a = "http://localhost:5177";
   const b = "http://localhost:5178";
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
@@ -2734,7 +2731,7 @@ test("GET /api/:key/upstream-health reports a reachable dev server", async () =>
   await new Promise((resolve) => upstream.listen(0, "127.0.0.1", () => resolve(undefined)));
   const upstreamPort = /** @type {import("node:net").AddressInfo} */ (upstream.address()).port;
   const target = `http://127.0.0.1:${upstreamPort}`;
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-up-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-health-up-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const base = `http://127.0.0.1:${server.port}`;
@@ -2760,7 +2757,7 @@ test("GET /api/:key/upstream-health reports an unreachable dev server", async ()
   // Nothing listens on this port - a connection to it fails immediately rather than hanging,
   // which is exactly the "dev server was never started" case this endpoint exists to detect.
   const target = "http://127.0.0.1:41999";
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-down-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-health-down-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const base = `http://127.0.0.1:${server.port}`;
@@ -2781,7 +2778,7 @@ test("GET /api/:key/upstream-health reports an unreachable dev server", async ()
 });
 
 test("GET /api/:key/upstream-health 404s for an unknown session", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-health-404-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-health-404-"));
   const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
   try {
     const base = `http://127.0.0.1:${server.port}`;
@@ -2794,7 +2791,7 @@ test("GET /api/:key/upstream-health 404s for an unknown session", async () => {
 });
 
 test("server debug logger receives session and proxy lifecycle events", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "iui-debug-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "critique-debug-"));
   const artifact = "http://localhost:5173";
   const logs = [];
   const server = await serve({
@@ -2861,9 +2858,9 @@ test("annotation card queues and sends immediately on Ctrl+Enter or Cmd+Enter", 
 
   assert.match(js, /event\.ctrlKey \|\| event\.metaKey/);
   assert.match(js, /sendQueuedPrompts\(\)/);
-  assert.match(js, /class="iui-hint"/);
+  assert.match(js, /class="critique-hint"/);
   assert.match(js, /\+Enter to send/);
-  assert.match(js, /\.iui-annotation-card \.iui-hint\{/);
+  assert.match(js, /\.critique-annotation-card \.critique-hint\{/);
 });
 
 test("chrome client chat input sends on Enter and inserts newline on Shift+Enter", async () => {
@@ -2879,7 +2876,7 @@ test("chrome falls back to a default favicon and title when none are provided", 
   const html = createChromeHtml({ key: "abc", target: "http://localhost:3000", entry_path: "/" });
 
   assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/);
-  assert.match(html, /<title>interactive-ui<\/title>/);
+  assert.match(html, /<title>critique-axi<\/title>/);
 });
 
 test("chrome adopts a favicon tag and tab title passed from the artifact", () => {

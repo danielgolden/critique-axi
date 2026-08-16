@@ -1,16 +1,16 @@
 {
-  "name": "interactive-ui",
+  "name": "critique-axi",
   "version": "0.1.52",
   "packageManager": "pnpm@11.1.1",
   "description": "Annotate the app UI you and your agent are building together, and send feedback straight to the agent.",
   "type": "module",
   "bin": {
-    "interactive-ui": "dist/cli.mjs"
+    "critique-axi": "dist/cli.mjs"
   },
   "files": [
     "dist",
     "plugin.json",
-    "skills/interactive-ui",
+    "skills/critique",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     "README.md"
@@ -63,12 +63,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/danielgolden/interactive-ui.git"
+    "url": "git+https://github.com/danielgolden/critique-axi.git"
   },
   "bugs": {
-    "url": "https://github.com/danielgolden/interactive-ui/issues"
+    "url": "https://github.com/danielgolden/critique-axi/issues"
   },
-  "homepage": "https://github.com/danielgolden/interactive-ui#readme",
+  "homepage": "https://github.com/danielgolden/critique-axi#readme",
   "publishConfig": {
     "access": "public"
   }

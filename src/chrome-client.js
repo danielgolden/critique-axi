@@ -1,11 +1,11 @@
 /* global EventSource, document, location, window */
 
-const sessionDataElement = document.getElementById("iui-session");
+const sessionDataElement = document.getElementById("critique-session");
 const sessionData = JSON.parse(sessionDataElement?.textContent || "{}");
 const key = String(sessionData.key || "");
 const targetUrl = String(sessionData.url || "");
-const queueStorageKey = "interactive-ui:queued:" + key;
-const internalQueueKeyField = "_iuiQueueKey";
+const queueStorageKey = "critique-axi:queued:" + key;
+const internalQueueKeyField = "_critiqueQueueKey";
 const initialChat = Array.isArray(sessionData.initialChat) ? sessionData.initialChat : [];
 const MODE_TOGGLE_HOTKEY_KEY = String(sessionData.modeToggleHotkeyKey || "").toLowerCase();
 const attachmentMaxBytes = Number(sessionData.attachmentMaxBytes) || 0;
@@ -102,13 +102,13 @@ let workingBubble = null;
 let submitQueuedPromise = null;
 let submitQueuedAgain = false;
 let lastScroll = { x: 0, y: 0 };
-// In-iframe review context (an open annotation card's unsent text, interactive-ui-owned question
+// In-iframe review context (an open annotation card's unsent text, critique-axi-owned question
 // answers). The sandbox means the chrome cannot read it back after a reload, so the SDK reports
 // it as it changes and the chrome replays it once the new document is up.
 let lastReviewState = null;
 // A real dev server (esp. Next.js cold-compiling a route) can easily take longer than a few
 // seconds to first respond; false-fatal-failing over a slow-but-alive compile is worse than
-// waiting. The SDK's own `iui:ready` boot message (any artifact->chrome message, really - see
+// waiting. The SDK's own `critique:ready` boot message (any artifact->chrome message, really - see
 // the message listener) clears this well before the timeout on a healthy app, so raising it only
 // costs time on a genuinely broken one.
 const ARTIFACT_SILENCE_PROBE_MS = 30000;
@@ -257,7 +257,7 @@ const PILL_THUMBNAIL_LIMIT = 4;
 // Thumbnails for a queued prompt's images, served straight from the same-origin
 // attachment endpoint (the ids are already server-vetted at upload time). The pill
 // has room for only a few, but the per-prompt cap is configurable
-// (INTERACTIVE_UI_MAX_ATTACHMENTS_PER_PROMPT), so a prompt can legitimately carry more
+// (CRITIQUE_AXI_MAX_ATTACHMENTS_PER_PROMPT), so a prompt can legitimately carry more
 // than fit: the remainder collapses into a +N badge rather than being dropped from
 // the preview, which would make the queue look like it lost the extra images (W-A).
 function pillAttachmentsHtml(prompt) {
@@ -468,7 +468,7 @@ function postToFrame(message) {
 
 function requestSnapshot(action) {
   snapshotRequests.push(action);
-  postToFrame({ type: "iui:requestSnapshot" });
+  postToFrame({ type: "critique:requestSnapshot" });
 }
 
 function sendQueued(endAfter) {
@@ -626,7 +626,7 @@ function markSessionEnded() {
   updateSendState();
   if (presenceBanner) presenceBanner.hidden = true;
   if (handoffBanner) handoffBanner.hidden = true;
-  postToFrame({ type: "iui:setAnnotationMode", enabled: false });
+  postToFrame({ type: "critique:setAnnotationMode", enabled: false });
   endedOverlay.hidden = false;
 }
 
@@ -651,11 +651,11 @@ async function replaceArtifactFrame() {
   // The iframe is sandboxed, so reload by resetting the iframe URL from chrome.
   if (!artifactSrc) {
     const currentSrc = frame.src || "about:blank";
-    frame.src = currentSrc + (currentSrc.includes("?") ? "&" : "?") + "iui_reload=" + Date.now();
+    frame.src = currentSrc + (currentSrc.includes("?") ? "&" : "?") + "critique_reload=" + Date.now();
     return true;
   }
   const requestSequence = ++artifactLoadRequestSequence;
-  const requestId = `iui-load-${Date.now().toString(36)}-${requestSequence}-${Math.random().toString(36).slice(2)}`;
+  const requestId = `critique-load-${Date.now().toString(36)}-${requestSequence}-${Math.random().toString(36).slice(2)}`;
   const previousToken = artifactLoadToken;
   const preservePreviousLoad = () => {
     if (
@@ -790,10 +790,10 @@ window.addEventListener("message", (event) => {
   artifactSpokeToken = messageToken;
   clearTimeout(artifactSilenceTimer);
   // The artifact spoke, so it rendered and ran its SDK - there is nothing fatal to probe for.
-  if (msg.type === "iui:queuePrompt") {
+  if (msg.type === "critique:queuePrompt") {
     enqueuePrompt(msg.prompt);
   }
-  if (msg.type === "iui:snapshot") {
+  if (msg.type === "critique:snapshot") {
     const snapshotAction = snapshotRequests.shift() || "submit";
     if (snapshotAction === "copy") {
       copyText(msg.snapshot || "");
@@ -802,25 +802,25 @@ window.addEventListener("message", (event) => {
       submitQueued();
     }
   }
-  if (msg.type === "iui:scroll") {
+  if (msg.type === "critique:scroll") {
     lastScroll = { x: Number(msg.x) || 0, y: Number(msg.y) || 0 };
   }
-  if (msg.type === "iui:reviewState") {
+  if (msg.type === "critique:reviewState") {
     lastReviewState = msg.state && typeof msg.state === "object" ? msg.state : null;
   }
-  if (msg.type === "iui:artifactAssetFailure") {
+  if (msg.type === "critique:artifactAssetFailure") {
     reportArtifactFailures(
       [{ kind: "artifact-asset-unavailable", detail: String(msg.detail || "a local artifact asset failed to load") }],
       messageToken,
     ).catch(() => {});
   }
-  if (msg.type === "iui:uploadAttachment") uploadAttachment(msg);
+  if (msg.type === "critique:uploadAttachment") uploadAttachment(msg);
   // There is deliberately no attachment-delete message. See removeAttachment's
   // removal note below: the iframe cannot be trusted to decide a delete, and the
   // chrome cannot see every live reference, so reclamation is the sweeper's job.
-  if (msg.type === "iui:sendQueuedPrompts") sendQueued();
-  if (msg.type === "iui:endSession") endSession();
-  if (msg.type === "iui:toggleAnnotationMode") toggleAnnotationMode();
+  if (msg.type === "critique:sendQueuedPrompts") sendQueued();
+  if (msg.type === "critique:endSession") endSession();
+  if (msg.type === "critique:toggleAnnotationMode") toggleAnnotationMode();
 });
 
 // The sandboxed artifact iframe can't reach the loopback server (opaque origin),
@@ -847,7 +847,7 @@ async function uploadAttachment(message) {
   }
   if (!Number.isFinite(size) || size < 0) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -861,7 +861,7 @@ async function uploadAttachment(message) {
   // reaches its error+retry state. The server still enforces the cap authoritatively.
   if (attachmentMaxBytes > 0 && size > attachmentMaxBytes) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -874,7 +874,7 @@ async function uploadAttachment(message) {
   while (uploadTimestamps.length && now - uploadTimestamps[0] > UPLOAD_RATE_WINDOW_MS) uploadTimestamps.shift();
   if (uploadTimestamps.length >= UPLOAD_RATE_MAX) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -884,7 +884,7 @@ async function uploadAttachment(message) {
   }
   if (uploadedBytesTotal + size > UPLOAD_SESSION_BYTE_QUOTA) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -897,7 +897,7 @@ async function uploadAttachment(message) {
   // upload (below) frees a slot for the next.
   if (uploadsInFlight >= UPLOAD_MAX_IN_FLIGHT) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -917,7 +917,7 @@ async function uploadAttachment(message) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Upload failed");
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: true,
@@ -925,7 +925,7 @@ async function uploadAttachment(message) {
     });
   } catch (error) {
     postToFrame({
-      type: "iui:attachmentResult",
+      type: "critique:attachmentResult",
       nonce,
       localId,
       ok: false,
@@ -953,7 +953,7 @@ function toggleAnnotationMode() {
   if (ended) return;
   annotation = !annotation;
   annotationSwitch.setAttribute("aria-pressed", String(annotation));
-  postToFrame({ type: "iui:setAnnotationMode", enabled: annotation });
+  postToFrame({ type: "critique:setAnnotationMode", enabled: annotation });
 }
 
 annotationSwitch.onclick = toggleAnnotationMode;
@@ -1006,10 +1006,10 @@ frame.addEventListener("load", () => {
   // still get probed instead of silently inheriting the previous document's "it talked" state.
   artifactSpokeToken = "";
   armArtifactAvailabilityProbe(artifactLoadToken);
-  postToFrame({ type: "iui:setAnnotationMode", enabled: annotation && !ended });
+  postToFrame({ type: "critique:setAnnotationMode", enabled: annotation && !ended });
   // Replay the pre-reload scroll position so hot reloads don't jump the artifact to the top.
-  postToFrame({ type: "iui:restoreScroll", x: lastScroll.x, y: lastScroll.y });
-  if (lastReviewState) postToFrame({ type: "iui:restoreReviewState", state: lastReviewState });
+  postToFrame({ type: "critique:restoreScroll", x: lastScroll.x, y: lastScroll.y });
+  if (lastReviewState) postToFrame({ type: "critique:restoreReviewState", state: lastReviewState });
 });
 
 const events = new EventSource("/events/" + key);

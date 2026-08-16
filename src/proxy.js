@@ -32,10 +32,10 @@ function sendUnreachablePage(res, targetOrigin) {
   const html = `<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="2">
-<title>interactive-ui</title>
+<title>critique-axi</title>
 <body style="font-family:system-ui,sans-serif;padding:2rem;color:#1a1a1a;background:#fff">
 <h1 style="font-size:1.1rem">Can't reach ${escapeHtmlText(targetOrigin)}</h1>
-<p>interactive-ui can't reach your dev server. Is it still running?</p>
+<p>critique-axi can't reach your dev server. Is it still running?</p>
 <p>Retrying automatically&hellip;</p>
 </body>`;
   res.writeHead(502, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(html) });

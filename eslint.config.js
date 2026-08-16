@@ -6,7 +6,7 @@ import globals from "globals";
 
 export default defineConfig(js.configs.recommended, eslintConfigPrettier, {
   files: ["**/*.js"],
-  ignores: ["dist/", "node_modules/", ".interactive-ui/"],
+  ignores: ["dist/", "node_modules/", ".critique-axi/"],
   languageOptions: {
     ecmaVersion: "latest",
     sourceType: "module",

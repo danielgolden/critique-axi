@@ -20,7 +20,7 @@ function uniquePng(seed) {
 }
 
 async function withTempDir(run) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "iui-admit-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "critique-admit-"));
   try {
     await run(dir);
   } finally {

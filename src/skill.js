@@ -4,7 +4,7 @@ import { POLL_SEND_AND_END_RULE, POLL_WAKE_PATH_RULES, createHomeOutput } from "
 // Kept terse and outcome-focused so it fires on "about to review or annotate an HTML page" intents.
 export const SKILL_DESCRIPTION =
   "Open the UI of a running dev server in a browser review surface so the user can annotate elements " +
-  "and selected text, queue feedback, and send it back, using the interactive-ui CLI. Use when the " +
+  "and selected text, queue feedback, and send it back, using the critique-axi CLI. Use when the " +
   "user wants to visually review, annotate, or give feedback on the app you're building together.";
 
 function bullets(items) {
@@ -12,7 +12,7 @@ function bullets(items) {
 }
 
 function skillCommandText(text) {
-  return text.replaceAll("`interactive-ui", "`npx -y interactive-ui");
+  return text.replaceAll("`critique-axi", "`npx -y critique-axi");
 }
 
 // Agent Skills allows only these top-level frontmatter keys; the reference validator
@@ -28,8 +28,8 @@ export const ALLOWED_SKILL_FRONTMATTER_KEYS = Object.freeze([
 ]);
 
 /**
- * Render the installable SKILL.md for the interactive-ui skill. The body mirrors what
- * `interactive-ui` prints with no arguments (minus live session state), while the
+ * Render the installable SKILL.md for the critique-axi skill. The body mirrors what
+ * `critique-axi` prints with no arguments (minus live session state), while the
  * frontmatter adds discovery metadata for Agent Skills and Hermes Agent.
  *
  * The frontmatter is deliberately plain: block-style YAML only (the reference
@@ -39,10 +39,10 @@ export const ALLOWED_SKILL_FRONTMATTER_KEYS = Object.freeze([
  * @returns {string} full SKILL.md contents including YAML frontmatter
  */
 export function createSkillMarkdown() {
-  const home = createHomeOutput({ bin: "interactive-ui", sessions: [], includeSessions: false, agent: "static" });
+  const home = createHomeOutput({ bin: "critique-axi", sessions: [], includeSessions: false, agent: "static" });
 
   return `---
-name: interactive-ui
+name: critique
 description: ${SKILL_DESCRIPTION}
 license: MIT
 metadata:
@@ -52,19 +52,19 @@ metadata:
   hermes-category: productivity
 ---
 
-# interactive-ui
+# critique-axi
 
 ${skillCommandText(home.description)}
 
-You do not need interactive-ui installed globally - invoke it with \`npx -y interactive-ui <url>\`.
-If interactive-ui output shows a follow-up command starting with \`interactive-ui\`, run it as \`npx -y interactive-ui ...\` instead.
-In restricted subprocess sandboxes, CI, or agent harnesses where \`npx -y\` exits opaquely (for example with status 216), use an already-installed copy directly: \`node "$(npm root)/interactive-ui/dist/cli.mjs" <url>\` for a local install, \`node "$(npm root -g)/interactive-ui/dist/cli.mjs" <url>\` for a global install, or the bare \`interactive-ui <url>\` bin after installing once.
+You do not need critique-axi installed globally - invoke it with \`npx -y critique-axi <url>\`.
+If critique-axi output shows a follow-up command starting with \`critique-axi\`, run it as \`npx -y critique-axi ...\` instead.
+In restricted subprocess sandboxes, CI, or agent harnesses where \`npx -y\` exits opaquely (for example with status 216), use an already-installed copy directly: \`node "$(npm root)/critique-axi/dist/cli.mjs" <url>\` for a local install, \`node "$(npm root -g)/critique-axi/dist/cli.mjs" <url>\` for a global install, or the bare \`critique-axi <url>\` bin after installing once.
 
 ## Request
 
 $ARGUMENTS
 
-If the request above is non-empty, the user invoked \`/interactive-ui\` explicitly - open the dev server URL it names for review, following the workflow below.
+If the request above is non-empty, the user invoked \`/critique\` explicitly - open the dev server URL it names for review, following the workflow below.
 If it is empty, infer which dev server URL to review from the conversation.
 
 ## When to use
@@ -73,15 +73,15 @@ ${home.help[home.help.length - 1]}
 
 ## Workflow
 
-1. Run \`npx -y interactive-ui <url>\` (e.g. \`npx -y interactive-ui http://localhost:3000\`) to open or resume a review session in the browser.
-2. Run \`npx -y interactive-ui poll <url>\` to long-poll for the user's annotations and queued prompts.
+1. Run \`npx -y critique-axi <url>\` (e.g. \`npx -y critique-axi http://localhost:3000\`) to open or resume a review session in the browser.
+2. Run \`npx -y critique-axi poll <url>\` to long-poll for the user's annotations and queued prompts.
    On the first poll, prefer \`--agent-reply "<one-line summary of what to review first>"\` so the conversation panel opens with context.
    The only response that arrives without user action is \`artifact_failures\`, when the review surface itself is unusable.
    The poll stays silent until the user acts - leave it running, never kill it.
 ${POLL_WAKE_PATH_RULES.map((rule) => `   ${skillCommandText(rule)}`).join("\n")}
 3. If poll returns feedback, edit the app's source - whatever file renders the annotated element - and let your dev server's own hot-reload update the view.
 4. Apply the feedback, then poll again with \`--agent-reply "<message>"\` to reply in the browser and keep the loop going under the same foreground-or-verified-wake-path rule.
-5. Run \`npx -y interactive-ui end <url>\` when the review is finished.
+5. Run \`npx -y critique-axi end <url>\` when the review is finished.
 6. ${POLL_SEND_AND_END_RULE} Deliver any remaining updates directly in this conversation.
 
 ## Commands & rules

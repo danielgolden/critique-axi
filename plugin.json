@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "interactive-ui",
+  "name": "critique-axi",
   "version": "0.1.52",
   "description": "Annotate the app UI you and your agent are building together, and send feedback straight to the agent.",
   "author": {
     "name": "Daniel Golden",
     "url": "https://github.com/danielgolden"
   },
-  "homepage": "https://github.com/danielgolden/interactive-ui#readme",
-  "repository": "https://github.com/danielgolden/interactive-ui",
+  "homepage": "https://github.com/danielgolden/critique-axi#readme",
+  "repository": "https://github.com/danielgolden/critique-axi",
   "license": "MIT",
   "keywords": [
     "axi",

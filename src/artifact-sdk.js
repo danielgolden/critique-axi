@@ -1,6 +1,6 @@
 /* global CSS, Element, document, parent, window */
 
-export const INTERNAL_QUEUE_KEY_FIELD = "_iuiQueueKey";
+export const INTERNAL_QUEUE_KEY_FIELD = "_critiqueQueueKey";
 
 export const MODE_TOGGLE_HOTKEY_KEY = "i";
 
@@ -60,9 +60,7 @@ export function deriveQueueKey(element, options = {}) {
     const scope = closestElementMatching(el, "form,fieldset") || el?.parentElement || el;
     const tag = tagName(scope) || "scope";
     const explicit = stringValue(
-      attributeValue(scope, "data-interactive-ui-question") ||
-        attributeValue(scope, "id") ||
-        attributeValue(scope, "name"),
+      attributeValue(scope, "data-critique-question") || attributeValue(scope, "id") || attributeValue(scope, "name"),
     ).trim();
     if (explicit) return `${tag}:${explicit}`;
     return elementPath(scope) || tag;
@@ -82,8 +80,8 @@ export function deriveQueueKey(element, options = {}) {
     return stringValue(options.queueKey).trim();
   }
 
-  const question = closestElementMatching(element, "[data-interactive-ui-question]");
-  const questionKey = stringValue(attributeValue(question, "data-interactive-ui-question")).trim();
+  const question = closestElementMatching(element, "[data-critique-question]");
+  const questionKey = stringValue(attributeValue(question, "data-critique-question")).trim();
   if (questionKey) return `question:${questionKey}`;
 
   const tag = tagName(element);
@@ -217,7 +215,7 @@ export function partitionDroppedFiles(dataTransfer, acceptedMime) {
 }
 
 /**
- * Decide whether an incoming `iui:attachmentResult` may be applied to this
+ * Decide whether an incoming `critique:attachmentResult` may be applied to this
  * document's chips. Two independent conditions, both required:
  *
  * 1. It came from the chrome (`event.source === parent`). The SDK's listener is on
@@ -305,7 +303,7 @@ export function createArtifactSdk(
   // server re-validates size and enforces the per-prompt count/byte caps at queue
   // time (see attachment-store.js), rejecting the entire send batch on a mismatch
   // so the chrome can preserve the queue and surface the correction to the user.
-  // The count cap mirrors the server's INTERACTIVE_UI_MAX_ATTACHMENTS_PER_PROMPT, passed
+  // The count cap mirrors the server's CRITIQUE_AXI_MAX_ATTACHMENTS_PER_PROMPT, passed
   // in via createSdkJs (W1); the literal 4 is only the fallback when the SDK runs
   // without that wiring (e.g. a unit-test call to createArtifactSdk).
   const ATTACHMENT_MAX_COUNT =
@@ -345,26 +343,26 @@ export function createArtifactSdk(
   function attachmentChipHtml(item, index) {
     const name = escapeAnnotationText(item.name || "image");
     const thumb = item.url
-      ? '<img class="iui-attachment-thumb" src="' + escapeAnnotationText(item.url) + '" alt="">'
-      : '<span class="iui-attachment-thumb iui-attachment-thumb-empty" aria-hidden="true"></span>';
+      ? '<img class="critique-attachment-thumb" src="' + escapeAnnotationText(item.url) + '" alt="">'
+      : '<span class="critique-attachment-thumb critique-attachment-thumb-empty" aria-hidden="true"></span>';
     let status = "";
-    if (item.status === "uploading") status = '<span class="iui-attachment-status">Uploading…</span>';
+    if (item.status === "uploading") status = '<span class="critique-attachment-status">Uploading…</span>';
     else if (item.status === "error")
       status =
-        '<span class="iui-attachment-status iui-attachment-status-error">' +
+        '<span class="critique-attachment-status critique-attachment-status-error">' +
         escapeAnnotationText(item.error || "Upload failed") +
         "</span>";
     // Only a real (retryable) upload gets a Retry button; a rejected non-image has no file.
     const retry =
       item.status === "error" && item.file
-        ? '<button type="button" class="iui-attachment-retry" data-attachment-retry="' + index + '">Retry</button>'
+        ? '<button type="button" class="critique-attachment-retry" data-attachment-retry="' + index + '">Retry</button>'
         : "";
     return (
-      '<div class="iui-attachment-chip' +
+      '<div class="critique-attachment-chip' +
       (item.status === "error" ? " is-error" : "") +
       '">' +
       thumb +
-      '<span class="iui-attachment-body"><span class="iui-attachment-name" title="' +
+      '<span class="critique-attachment-body"><span class="critique-attachment-name" title="' +
       name +
       '">' +
       name +
@@ -372,7 +370,7 @@ export function createArtifactSdk(
       status +
       "</span>" +
       retry +
-      '<button type="button" class="iui-attachment-remove" data-attachment-remove="' +
+      '<button type="button" class="critique-attachment-remove" data-attachment-remove="' +
       index +
       '" aria-label="Remove image" title="Remove">' +
       REMOVE_ICON +
@@ -430,7 +428,7 @@ export function createArtifactSdk(
           // Route through postArtifactMessage so the message carries the current
           // artifact_load_token - the chrome drops any artifact message without it
           // before the upload handler ever runs.
-          postArtifactMessage("iui:uploadAttachment", {
+          postArtifactMessage("critique:uploadAttachment", {
             nonce: ATTACHMENT_NONCE,
             localId: item.localId,
             name: item.name,
@@ -825,25 +823,25 @@ export function createArtifactSdk(
   }
 
   function isInteractiveUiElement(el) {
-    return !!(el && el.closest && el.closest("[data-interactive-ui]"));
+    return !!(el && el.closest && el.closest("[data-critique]"));
   }
 
   function isInteractiveUiAction(el) {
-    return !!(el && el.closest && el.closest("[data-interactive-ui-action]"));
+    return !!(el && el.closest && el.closest("[data-critique-action]"));
   }
 
   // Native interactive controls (radios, checkboxes, inputs, selects, buttons,
   // labels, disclosure summaries, editable regions) should toggle/focus/type
   // natively instead of triggering annotation, just like elements marked with
-  // data-interactive-ui-action.
+  // data-critique-action.
   function isInteractiveControl(el) {
     return isNativeInteractive(el);
   }
 
   function highlightElement(el) {
     if (!el) return;
-    el.style.outline = "var(--iui-annotate-outline,2px solid #f4c95d)";
-    el.style.outlineOffset = "var(--iui-annotate-offset,2px)";
+    el.style.outline = "var(--critique-annotate-outline,2px solid #f4c95d)";
+    el.style.outlineOffset = "var(--critique-annotate-offset,2px)";
   }
 
   function clearHighlight(el) {
@@ -852,7 +850,7 @@ export function createArtifactSdk(
 
   function clearTextHighlight() {
     if (!shadow) return;
-    for (const el of [...shadow.querySelectorAll(".iui-text-highlight")]) el.remove();
+    for (const el of [...shadow.querySelectorAll(".critique-text-highlight")]) el.remove();
   }
 
   function highlightTextRange(range) {
@@ -861,7 +859,7 @@ export function createArtifactSdk(
     for (const rect of [...range.getClientRects()]) {
       if (rect.width <= 0 || rect.height <= 0) continue;
       const mark = document.createElement("div");
-      mark.className = "iui-text-highlight";
+      mark.className = "critique-text-highlight";
       mark.style.left = rect.left + "px";
       mark.style.top = rect.top + "px";
       mark.style.width = rect.width + "px";
@@ -872,12 +870,12 @@ export function createArtifactSdk(
 
   function setAnnotationMode(enabled) {
     annotationMode = !!enabled;
-    let style = document.getElementById("iui-cursor-style");
+    let style = document.getElementById("critique-cursor-style");
     if (annotationMode && !style) {
       style = document.createElement("style");
-      style.id = "iui-cursor-style";
+      style.id = "critique-cursor-style";
       style.textContent =
-        ":root{--iui-accent:#f4c95d;--iui-annotate-outline:2px solid var(--iui-accent);--iui-annotate-offset:2px}*{cursor:default!important}[data-interactive-ui-action],[data-interactive-ui-action] *{cursor:pointer!important}input,textarea,[contenteditable]:not([contenteditable='false']){cursor:text!important}button,select,label,option,input[type='button'],input[type='submit'],input[type='reset'],input[type='checkbox'],input[type='radio'],input[type='file'],input[type='color'],input[type='range'],input[type='image']{cursor:pointer!important}";
+        ":root{--critique-accent:#f4c95d;--critique-annotate-outline:2px solid var(--critique-accent);--critique-annotate-offset:2px}*{cursor:default!important}[data-critique-action],[data-critique-action] *{cursor:pointer!important}input,textarea,[contenteditable]:not([contenteditable='false']){cursor:text!important}button,select,label,option,input[type='button'],input[type='submit'],input[type='reset'],input[type='checkbox'],input[type='radio'],input[type='file'],input[type='color'],input[type='range'],input[type='image']{cursor:pointer!important}";
       document.head.appendChild(style);
     }
     if (!annotationMode && style) style.remove();
@@ -886,13 +884,13 @@ export function createArtifactSdk(
 
   function queuePrompt(prompt, options = {}) {
     const originElement = options.element || document.activeElement || document.body;
-    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, source?: unknown, attachments?: Array<{ id: string, name?: string }>, _iuiQueueKey?: string }} */
+    /** @type {{ uid: string, prompt: string, selector: string, tag: string, text: string, target?: unknown, source?: unknown, attachments?: Array<{ id: string, name?: string }>, _critiqueQueueKey?: string }} */
     const item = {
       ...context(originElement),
       prompt: String(prompt || ""),
     };
     const queueKey = typeof deriveQueueKey === "function" ? deriveQueueKey(originElement, options) : "";
-    if (queueKey) item._iuiQueueKey = String(queueKey);
+    if (queueKey) item._critiqueQueueKey = String(queueKey);
 
     if (options.uid) item.uid = String(options.uid);
     if (options.selector) item.selector = String(options.selector);
@@ -918,15 +916,15 @@ export function createArtifactSdk(
       if (attachments.length) item.attachments = attachments;
     }
 
-    postArtifactMessage("iui:queuePrompt", { prompt: item });
+    postArtifactMessage("critique:queuePrompt", { prompt: item });
   }
 
   function sendQueuedPrompts() {
-    postArtifactMessage("iui:sendQueuedPrompts");
+    postArtifactMessage("critique:sendQueuedPrompts");
   }
 
   function endSession() {
-    postArtifactMessage("iui:endSession");
+    postArtifactMessage("critique:endSession");
   }
 
   // Hand-authored artifacts stay well under this; a real app's DOM can run into the tens of
@@ -977,7 +975,7 @@ export function createArtifactSdk(
       return;
     }
     if (resolved.origin !== window.location.origin) return;
-    postArtifactMessage("iui:artifactAssetFailure", {
+    postArtifactMessage("critique:artifactAssetFailure", {
       detail: "<" + tag + "> could not load " + resolved.pathname,
     });
   }
@@ -1001,7 +999,7 @@ export function createArtifactSdk(
   }
 
   function collectReviewState() {
-    const card = shadow ? shadow.querySelector(".iui-annotation-card") : null;
+    const card = shadow ? shadow.querySelector(".critique-annotation-card") : null;
     const textarea = card ? card.querySelector("textarea") : null;
     const text = textarea ? String(textarea.value || "") : "";
     return {
@@ -1018,7 +1016,7 @@ export function createArtifactSdk(
     if (reviewStateTimer) window.clearTimeout(reviewStateTimer);
     reviewStateTimer = window.setTimeout(() => {
       reviewStateTimer = 0;
-      postArtifactMessage("iui:reviewState", { state: collectReviewState() });
+      postArtifactMessage("critique:reviewState", { state: collectReviewState() });
     }, 120);
   }
 
@@ -1035,13 +1033,13 @@ export function createArtifactSdk(
     if (shadow) return shadow;
 
     const host = document.createElement("div");
-    host.className = "iui-annotation-root";
-    host.setAttribute("data-interactive-ui", "annotation-root");
+    host.className = "critique-annotation-root";
+    host.setAttribute("data-critique", "annotation-root");
     document.documentElement.appendChild(host);
 
     shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = `:host{all:initial;position:fixed;z-index:2147483647;left:0;top:0;color-scheme:dark;--ink-900:#0f1115;--ink-800:#11141a;--ink-700:#171a21;--ink-600:#1c212b;--steel-700:#2a2f3a;--steel-600:#303745;--steel-500:#3c4557;--steel-400:#8c96aa;--steel-300:#aeb6c6;--steel-200:#b9c0cf;--steel-100:#d8deea;--cream-50:#fffbf3;--cream-100:#f7f3ea;--cream-200:#e8e1cf;--brass-500:#f4c95d;--brass-400:#ffd877;--brass-ink:#17130a;--bg:var(--ink-900);--bg-panel:var(--ink-800);--bg-elevated:var(--ink-600);--fg:var(--cream-100);--fg-faint:var(--steel-300);--border:var(--steel-600);--accent:#f4c95d;--accent-hover:#ffd877;--font-sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--radius-md:10px;--radius-xl:14px;--shadow-floating:0 20px 70px rgba(0,0,0,.35);font-family:var(--font-sans)}*{box-sizing:border-box}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.iui-text-highlight{position:fixed;pointer-events:none;background:rgba(244,201,93,.28);border-radius:2px;box-shadow:0 0 0 1px rgba(244,201,93,.45)}.iui-annotation-card{position:fixed;width:min(320px,calc(100vw - 24px));padding:12px;border-radius:var(--radius-xl);background:var(--bg-panel);color:var(--fg);border:1px solid var(--accent);box-shadow:var(--shadow-floating);font:14px/1.4 var(--font-sans)}.iui-heading{font-weight:700;margin-bottom:6px}.iui-annotation-card textarea{width:100%;min-height:86px;resize:vertical;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg);color:var(--fg);padding:9px;font:inherit;font-family:var(--font-sans)}.iui-annotation-card textarea::placeholder{color:var(--fg-faint)}.iui-annotation-card .iui-hint{margin-top:6px;font-size:11px;color:var(--fg-faint)}.iui-annotation-card .iui-hint-alert{color:#ff9d7a;font-weight:700}.iui-annotation-card .iui-row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.iui-annotation-card button{border:0;border-radius:var(--radius-md);padding:8px 10px;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer}.iui-annotation-card button:active{opacity:.85}.iui-annotation-card .iui-send{background:var(--accent);color:var(--brass-ink)}.iui-annotation-card .iui-send:hover{background:var(--accent-hover)}.iui-annotation-card .iui-cancel{background:var(--steel-700);color:var(--fg)}.iui-annotation-card.is-dropping{outline:2px dashed var(--accent);outline-offset:3px}.iui-attachments{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:176px;overflow-y:auto}.iui-attachment-chip{display:flex;align-items:center;gap:8px;padding:6px;border-radius:var(--radius-md);background:var(--bg);border:1px solid var(--border)}.iui-attachment-chip.is-error{border-color:#e0623d}.iui-attachment-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;background:var(--ink-700);flex:0 0 auto}.iui-attachment-thumb-empty{display:inline-block}.iui-attachment-body{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}.iui-attachment-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.iui-attachment-status{font-size:11px;color:var(--fg-faint)}.iui-attachment-status-error{color:#ff9d7a}.iui-attachment-retry{flex:0 0 auto;padding:4px 8px;font-size:11px;font-weight:700;border-radius:8px;background:var(--steel-700);color:var(--fg);cursor:pointer;border:0}.iui-attachment-remove{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0!important;border-radius:50%;background:transparent;color:rgba(255,255,255,.85);cursor:pointer;border:0}.iui-attachment-remove:hover{background:rgba(255,255,255,.14);color:#fff}.iui-attach-row{margin-top:8px}.iui-attach{display:inline-flex;align-items:center;gap:6px;padding:6px 9px!important;background:var(--steel-700)!important;color:var(--fg)!important;font-size:12px!important}.iui-attach:hover{background:var(--steel-600)!important}.iui-reveal-marker{position:fixed;pointer-events:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 4px rgba(244,201,93,.22);animation:iui-reveal-pulse 2.4s var(--ease,ease-out) forwards}@keyframes iui-reveal-pulse{0%{opacity:0}12%{opacity:1}70%{opacity:1}100%{opacity:0}}`;
+    style.textContent = `:host{all:initial;position:fixed;z-index:2147483647;left:0;top:0;color-scheme:dark;--ink-900:#0f1115;--ink-800:#11141a;--ink-700:#171a21;--ink-600:#1c212b;--steel-700:#2a2f3a;--steel-600:#303745;--steel-500:#3c4557;--steel-400:#8c96aa;--steel-300:#aeb6c6;--steel-200:#b9c0cf;--steel-100:#d8deea;--cream-50:#fffbf3;--cream-100:#f7f3ea;--cream-200:#e8e1cf;--brass-500:#f4c95d;--brass-400:#ffd877;--brass-ink:#17130a;--bg:var(--ink-900);--bg-panel:var(--ink-800);--bg-elevated:var(--ink-600);--fg:var(--cream-100);--fg-faint:var(--steel-300);--border:var(--steel-600);--accent:#f4c95d;--accent-hover:#ffd877;--font-sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--radius-md:10px;--radius-xl:14px;--shadow-floating:0 20px 70px rgba(0,0,0,.35);font-family:var(--font-sans)}*{box-sizing:border-box}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.critique-text-highlight{position:fixed;pointer-events:none;background:rgba(244,201,93,.28);border-radius:2px;box-shadow:0 0 0 1px rgba(244,201,93,.45)}.critique-annotation-card{position:fixed;width:min(320px,calc(100vw - 24px));padding:12px;border-radius:var(--radius-xl);background:var(--bg-panel);color:var(--fg);border:1px solid var(--accent);box-shadow:var(--shadow-floating);font:14px/1.4 var(--font-sans)}.critique-heading{font-weight:700;margin-bottom:6px}.critique-annotation-card textarea{width:100%;min-height:86px;resize:vertical;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg);color:var(--fg);padding:9px;font:inherit;font-family:var(--font-sans)}.critique-annotation-card textarea::placeholder{color:var(--fg-faint)}.critique-annotation-card .critique-hint{margin-top:6px;font-size:11px;color:var(--fg-faint)}.critique-annotation-card .critique-hint-alert{color:#ff9d7a;font-weight:700}.critique-annotation-card .critique-row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.critique-annotation-card button{border:0;border-radius:var(--radius-md);padding:8px 10px;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer}.critique-annotation-card button:active{opacity:.85}.critique-annotation-card .critique-send{background:var(--accent);color:var(--brass-ink)}.critique-annotation-card .critique-send:hover{background:var(--accent-hover)}.critique-annotation-card .critique-cancel{background:var(--steel-700);color:var(--fg)}.critique-annotation-card.is-dropping{outline:2px dashed var(--accent);outline-offset:3px}.critique-attachments{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:176px;overflow-y:auto}.critique-attachment-chip{display:flex;align-items:center;gap:8px;padding:6px;border-radius:var(--radius-md);background:var(--bg);border:1px solid var(--border)}.critique-attachment-chip.is-error{border-color:#e0623d}.critique-attachment-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;background:var(--ink-700);flex:0 0 auto}.critique-attachment-thumb-empty{display:inline-block}.critique-attachment-body{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}.critique-attachment-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.critique-attachment-status{font-size:11px;color:var(--fg-faint)}.critique-attachment-status-error{color:#ff9d7a}.critique-attachment-retry{flex:0 0 auto;padding:4px 8px;font-size:11px;font-weight:700;border-radius:8px;background:var(--steel-700);color:var(--fg);cursor:pointer;border:0}.critique-attachment-remove{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0!important;border-radius:50%;background:transparent;color:rgba(255,255,255,.85);cursor:pointer;border:0}.critique-attachment-remove:hover{background:rgba(255,255,255,.14);color:#fff}.critique-attach-row{margin-top:8px}.critique-attach{display:inline-flex;align-items:center;gap:6px;padding:6px 9px!important;background:var(--steel-700)!important;color:var(--fg)!important;font-size:12px!important}.critique-attach:hover{background:var(--steel-600)!important}.critique-reveal-marker{position:fixed;pointer-events:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 4px rgba(244,201,93,.22);animation:critique-reveal-pulse 2.4s var(--ease,ease-out) forwards}@keyframes critique-reveal-pulse{0%{opacity:0}12%{opacity:1}70%{opacity:1}100%{opacity:0}}`;
     shadow.appendChild(style);
     return shadow;
   }
@@ -1053,7 +1051,7 @@ export function createArtifactSdk(
       activeAttachments = null;
     }
     if (shadow) {
-      for (const el of [...shadow.querySelectorAll(".iui-annotation-card")]) el.remove();
+      for (const el of [...shadow.querySelectorAll(".critique-annotation-card")]) el.remove();
     }
     clearHighlight(hovered);
     clearHighlight(selected);
@@ -1080,7 +1078,7 @@ export function createArtifactSdk(
 
     const rect = options.range ? options.range.getBoundingClientRect() : anchor.getBoundingClientRect();
     const card = document.createElement("div");
-    card.className = "iui-annotation-card";
+    card.className = "critique-annotation-card";
     const heading = c.tag === "text" ? "Annotate text" : "Annotate &lt;" + c.tag + "&gt;";
     const placeholder =
       c.tag === "text"
@@ -1088,19 +1086,19 @@ export function createArtifactSdk(
         : "Tell the agent what to change about this element...";
     const sendNowHint = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? "⌘" : "Ctrl";
     card.innerHTML =
-      '<div class="iui-heading">' +
+      '<div class="critique-heading">' +
       heading +
       '</div><textarea placeholder="' +
       placeholder +
-      '"></textarea><div class="iui-attachments" data-attachments hidden></div>' +
-      '<div class="iui-attach-row"><button class="iui-attach" type="button">' +
+      '"></textarea><div class="critique-attachments" data-attachments hidden></div>' +
+      '<div class="critique-attach-row"><button class="critique-attach" type="button">' +
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
       "<span>Attach image</span></button>" +
-      '<input class="iui-attach-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>' +
-      '<div class="iui-hint">Enter to queue &middot; ' +
+      '<input class="critique-attach-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>' +
+      '<div class="critique-hint">Enter to queue &middot; ' +
       sendNowHint +
       "+Enter to send &middot; paste or drop an image" +
-      '</div><div class="iui-row"><button class="iui-cancel" type="button">Cancel</button><button class="iui-send" type="button">Queue</button></div>';
+      '</div><div class="critique-row"><button class="critique-cancel" type="button">Cancel</button><button class="critique-send" type="button">Queue</button></div>';
     root.appendChild(card);
 
     // Clamp the card fully inside the viewport. Called again whenever its height
@@ -1116,12 +1114,12 @@ export function createArtifactSdk(
     positionCard();
 
     const textarea = /** @type {HTMLTextAreaElement | null} */ (card.querySelector("textarea"));
-    const cancelButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-cancel"));
-    const sendButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-send"));
+    const cancelButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".critique-cancel"));
+    const sendButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".critique-send"));
     const attachmentsList = /** @type {HTMLDivElement | null} */ (card.querySelector("[data-attachments]"));
-    const attachButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".iui-attach"));
-    const attachInput = /** @type {HTMLInputElement | null} */ (card.querySelector(".iui-attach-input"));
-    const attachNotice = /** @type {HTMLDivElement | null} */ (card.querySelector(".iui-hint"));
+    const attachButton = /** @type {HTMLButtonElement | null} */ (card.querySelector(".critique-attach"));
+    const attachInput = /** @type {HTMLInputElement | null} */ (card.querySelector(".critique-attach-input"));
+    const attachNotice = /** @type {HTMLDivElement | null} */ (card.querySelector(".critique-hint"));
     if (!textarea || !cancelButton || !sendButton || !attachmentsList || !attachButton || !attachInput) return;
 
     // The card has one notice line, shared by the neutral keyboard hint and by
@@ -1134,10 +1132,10 @@ export function createArtifactSdk(
       if (!attachNotice) return;
       if (message) {
         attachNotice.textContent = message;
-        attachNotice.classList.add("iui-hint-alert");
+        attachNotice.classList.add("critique-hint-alert");
       } else {
         attachNotice.innerHTML = defaultHintHtml;
-        attachNotice.classList.remove("iui-hint-alert");
+        attachNotice.classList.remove("critique-hint-alert");
       }
     };
     const attachments = makeAttachmentsController(attachmentsList, { notify, onLayout: positionCard });
@@ -1222,7 +1220,7 @@ export function createArtifactSdk(
         if (queued && sendNow) sendQueuedPrompts();
       }
     });
-    // Unsent annotation text is review context interactive-ui owns, so it is reported to the chrome and
+    // Unsent annotation text is review context critique-axi owns, so it is reported to the chrome and
     // replayed after a live reload.
     textarea.addEventListener("input", scheduleReviewStateReport);
     if (typeof options.restoreText === "string") {
@@ -1248,7 +1246,7 @@ export function createArtifactSdk(
     sendQueuedPrompts,
     endSession,
     getQueuedPrompts: () => [],
-    setStatus: (message) => postArtifactMessage("iui:status", { message: String(message) }),
+    setStatus: (message) => postArtifactMessage("critique:status", { message: String(message) }),
     snapshot,
   };
 
@@ -1257,32 +1255,32 @@ export function createArtifactSdk(
     // without the source check the artifact could post to itself and drive the SDK.
     if (event.source !== parent) return;
     const msg = event.data || {};
-    if (msg.type === "iui:setAnnotationMode") setAnnotationMode(msg.enabled);
-    if (msg.type === "iui:attachmentResult") {
+    if (msg.type === "critique:setAnnotationMode") setAnnotationMode(msg.enabled);
+    if (msg.type === "critique:attachmentResult") {
       if (!isTrustedAttachmentResult(event, { parentWindow: parent, nonce: ATTACHMENT_NONCE })) return;
       activeAttachments?.handleResult(msg.localId, msg.ok, msg.id, msg.error);
     }
-    if (msg.type === "iui:requestSnapshot") {
-      postArtifactMessage("iui:snapshot", { snapshot: snapshot() });
+    if (msg.type === "critique:requestSnapshot") {
+      postArtifactMessage("critique:snapshot", { snapshot: snapshot() });
     }
-    if (msg.type === "iui:restoreScroll") {
+    if (msg.type === "critique:restoreScroll") {
       window.scrollTo(Number(msg.x) || 0, Number(msg.y) || 0);
     }
-    if (msg.type === "iui:restoreReviewState") restoreReviewState(msg.state);
-    if (msg.type === "iui:revealElement") revealElement(msg.selector);
+    if (msg.type === "critique:restoreReviewState") restoreReviewState(msg.state);
+    if (msg.type === "critique:revealElement") revealElement(msg.selector);
   });
 
-  // Bring a warning's element into view and flash it. The marker is interactive-ui's own UI, so it is excluded
+  // Bring a warning's element into view and flash it. The marker is critique-axi's own UI, so it is excluded
   // from the layout audit and never becomes a finding of its own.
   function revealElement(selector) {
     const target = selector === "html" ? document.documentElement : safeQuerySelector(selector);
     if (!(target instanceof Element)) return;
     target.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
     const root = ensureShadow();
-    for (const el of [...root.querySelectorAll(".iui-reveal-marker")]) el.remove();
+    for (const el of [...root.querySelectorAll(".critique-reveal-marker")]) el.remove();
     const rect = target.getBoundingClientRect();
     const marker = document.createElement("div");
-    marker.className = "iui-reveal-marker";
+    marker.className = "critique-reveal-marker";
     marker.style.left = rect.left + "px";
     marker.style.top = rect.top + "px";
     marker.style.width = Math.max(rect.width, 4) + "px";
@@ -1300,7 +1298,7 @@ export function createArtifactSdk(
     (event) => {
       if (!isModeToggleHotkeyEvent(event)) return;
       event.preventDefault();
-      postArtifactMessage("iui:toggleAnnotationMode");
+      postArtifactMessage("critique:toggleAnnotationMode");
     },
     true,
   );
@@ -1314,7 +1312,7 @@ export function createArtifactSdk(
       if (scrollFrame) return;
       scrollFrame = window.requestAnimationFrame(() => {
         scrollFrame = 0;
-        postArtifactMessage("iui:scroll", { x: window.scrollX, y: window.scrollY });
+        postArtifactMessage("critique:scroll", { x: window.scrollX, y: window.scrollY });
       });
     },
     { passive: true },
@@ -1397,5 +1395,5 @@ export function createArtifactSdk(
   // instead of waiting for the first user-driven message (a queued prompt, a scroll report, ...)
   // which may never come on a page the user only looks at. Goes through postArtifactMessage like
   // every other artifact->chrome message, so it carries the current load token.
-  postArtifactMessage("iui:ready");
+  postArtifactMessage("critique:ready");
 }

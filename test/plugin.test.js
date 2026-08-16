@@ -48,7 +48,7 @@ const ALLOWED_MANIFEST_FIELDS = [
 ];
 const MANIFEST_NAME_PATTERN = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
-function tempDir(prefix = "iui-plugin-") {
+function tempDir(prefix = "critique-plugin-") {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
   test.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -58,7 +58,7 @@ function tempDir(prefix = "iui-plugin-") {
 // the tests that assert on a *real* on-disk link skip there rather than failing. The
 // link-creation logic itself stays covered everywhere through injected operations.
 const symlinkSupport = (() => {
-  const probe = mkdtempSync(path.join(os.tmpdir(), "iui-symlink-probe-"));
+  const probe = mkdtempSync(path.join(os.tmpdir(), "critique-symlink-probe-"));
   try {
     symlinkSync(path.join(probe, "target"), path.join(probe, "link"));
     return { supported: true, skip: false };
@@ -113,8 +113,8 @@ test("committed plugin.json stays in sync with package.json", async () => {
 
 test("normalizeRepositoryUrl converts npm git URLs to plain https", () => {
   assert.equal(
-    normalizeRepositoryUrl({ url: "git+https://github.com/kunchenguid/interactive-ui.git" }),
-    "https://github.com/kunchenguid/interactive-ui",
+    normalizeRepositoryUrl({ url: "git+https://github.com/kunchenguid/critique-axi.git" }),
+    "https://github.com/kunchenguid/critique-axi",
   );
   assert.equal(normalizeRepositoryUrl("https://example.com/x"), "https://example.com/x");
   assert.equal(normalizeRepositoryUrl(undefined), undefined);
@@ -133,25 +133,25 @@ test("the package root is itself a discoverable Agent Plugin", async () => {
   );
   assert.deepEqual(
     discovered.map((entry) => entry.name),
-    ["interactive-ui"],
-    "exactly the interactive-ui skill is discovered",
+    ["critique"],
+    "exactly the critique skill is discovered",
   );
 
-  const skill = await readFile(path.join(root, "skills", "interactive-ui", "SKILL.md"), "utf8");
-  assert.deepEqual(validateSkillMarkdown(skill, { directoryName: "interactive-ui" }).errors, []);
+  const skill = await readFile(path.join(root, "skills", "critique", "SKILL.md"), "utf8");
+  assert.deepEqual(validateSkillMarkdown(skill, { directoryName: "critique" }).errors, []);
 });
 
 test("the plugin declares no MCP servers", async () => {
-  // interactive-ui's agent surface is the CLI itself; an mcp.json would add a second contract.
+  // critique-axi's agent surface is the CLI itself; an mcp.json would add a second contract.
   assert.equal(existsSync(path.join(resolvePluginRoot(), "mcp.json")), false);
 });
 
 test("VS Code registration adds the plugin root and is idempotent", () => {
-  const [first, changedFirst] = computeVsCodePluginLocationsUpdate({}, "/pkg/interactive-ui", "interactive-ui");
+  const [first, changedFirst] = computeVsCodePluginLocationsUpdate({}, "/pkg/critique-axi", "critique-axi");
   assert.equal(changedFirst, true);
-  assert.deepEqual(first["chat.pluginLocations"], { "/pkg/interactive-ui": true });
+  assert.deepEqual(first["chat.pluginLocations"], { "/pkg/critique-axi": true });
 
-  const [second, changedSecond] = computeVsCodePluginLocationsUpdate(first, "/pkg/interactive-ui", "interactive-ui");
+  const [second, changedSecond] = computeVsCodePluginLocationsUpdate(first, "/pkg/critique-axi", "critique-axi");
   assert.equal(changedSecond, false, "re-running registers nothing new");
   assert.deepEqual(second, first);
 });
@@ -161,49 +161,49 @@ test("VS Code registration preserves unrelated settings and other plugins", () =
     "editor.fontSize": 13,
     "chat.pluginLocations": { "/somewhere/other-plugin": true },
   };
-  const [updated] = computeVsCodePluginLocationsUpdate(settings, "/pkg/interactive-ui", "interactive-ui");
+  const [updated] = computeVsCodePluginLocationsUpdate(settings, "/pkg/critique-axi", "critique-axi");
 
   assert.equal(updated["editor.fontSize"], 13);
   assert.equal(updated["chat.pluginLocations"]["/somewhere/other-plugin"], true, "another plugin is untouched");
-  assert.equal(updated["chat.pluginLocations"]["/pkg/interactive-ui"], true);
+  assert.equal(updated["chat.pluginLocations"]["/pkg/critique-axi"], true);
   assert.deepEqual(settings["chat.pluginLocations"], { "/somewhere/other-plugin": true }, "input is not mutated");
 });
 
 test("VS Code registration repairs a relocated install without dropping foreign entries", () => {
   const dir = tempDir();
-  const stale = writePlugin(path.join(dir, "old", "interactive-ui"), "interactive-ui");
+  const stale = writePlugin(path.join(dir, "old", "critique-axi"), "critique-axi");
   const foreign = writePlugin(path.join(dir, "other-plugin"), "other-plugin");
-  const current = writePlugin(path.join(dir, "new", "interactive-ui"), "interactive-ui");
+  const current = writePlugin(path.join(dir, "new", "critique-axi"), "critique-axi");
 
   const settings = { "chat.pluginLocations": { [stale]: true, [foreign]: true } };
-  const [updated, changed] = computeVsCodePluginLocationsUpdate(settings, current, "interactive-ui");
+  const [updated, changed] = computeVsCodePluginLocationsUpdate(settings, current, "critique-axi");
 
   assert.equal(changed, true);
-  assert.equal(updated["chat.pluginLocations"][stale], undefined, "the previous interactive-ui location is dropped");
+  assert.equal(updated["chat.pluginLocations"][stale], undefined, "the previous critique-axi location is dropped");
   assert.equal(updated["chat.pluginLocations"][foreign], true, "a different plugin survives");
   assert.equal(updated["chat.pluginLocations"][current], true);
 });
 
 test("a removed install directory is only treated as stale when it was ours", () => {
   const dir = tempDir();
-  assert.equal(isStalePluginLocation(path.join(dir, "gone", "interactive-ui"), "interactive-ui"), true);
-  assert.equal(isStalePluginLocation(path.join(dir, "gone", "someone-else"), "interactive-ui"), false);
+  assert.equal(isStalePluginLocation(path.join(dir, "gone", "critique-axi"), "critique-axi"), true);
+  assert.equal(isStalePluginLocation(path.join(dir, "gone", "someone-else"), "critique-axi"), false);
 });
 
 test("Cursor registration links, no-ops, and repairs the local plugin slot", { skip: symlinkSupport.skip }, () => {
   const dir = tempDir();
   const localPlugins = path.join(dir, "local");
-  const pluginRoot = writePlugin(path.join(dir, "pkg", "interactive-ui"), "interactive-ui");
+  const pluginRoot = writePlugin(path.join(dir, "pkg", "critique-axi"), "critique-axi");
 
-  const linked = linkCursorLocalPlugin(localPlugins, pluginRoot, "interactive-ui");
+  const linked = linkCursorLocalPlugin(localPlugins, pluginRoot, "critique-axi");
   assert.equal(linked.status, "linked");
   assert.equal(path.resolve(readlinkSync(linked.target)), pluginRoot);
 
-  assert.equal(linkCursorLocalPlugin(localPlugins, pluginRoot, "interactive-ui").status, "current");
+  assert.equal(linkCursorLocalPlugin(localPlugins, pluginRoot, "critique-axi").status, "current");
 
-  const moved = writePlugin(path.join(dir, "pkg2", "interactive-ui"), "interactive-ui");
+  const moved = writePlugin(path.join(dir, "pkg2", "critique-axi"), "critique-axi");
   // Exercise Windows' move-aside replacement path even when this suite runs elsewhere.
-  const repaired = linkCursorLocalPlugin(localPlugins, moved, "interactive-ui", { platform: "win32" });
+  const repaired = linkCursorLocalPlugin(localPlugins, moved, "critique-axi", { platform: "win32" });
   assert.equal(repaired.status, "repaired");
   assert.equal(path.resolve(readlinkSync(repaired.target)), moved);
 });
@@ -211,11 +211,11 @@ test("Cursor registration links, no-ops, and repairs the local plugin slot", { s
 test("Cursor registration refuses to clobber a real directory in the slot", () => {
   const dir = tempDir();
   const localPlugins = path.join(dir, "local");
-  const occupied = path.join(localPlugins, "interactive-ui");
+  const occupied = path.join(localPlugins, "critique-axi");
   mkdirSync(occupied, { recursive: true });
   writeFileSync(path.join(occupied, "keep.txt"), "user content");
 
-  const result = linkCursorLocalPlugin(localPlugins, path.join(dir, "pkg"), "interactive-ui");
+  const result = linkCursorLocalPlugin(localPlugins, path.join(dir, "pkg"), "critique-axi");
 
   assert.equal(result.status, "occupied");
   assert.equal(lstatSync(occupied).isDirectory(), true);
@@ -226,10 +226,10 @@ test("Cursor registration replaces a dangling symlink", { skip: symlinkSupport.s
   const dir = tempDir();
   const localPlugins = path.join(dir, "local");
   mkdirSync(localPlugins, { recursive: true });
-  symlinkSync(path.join(dir, "vanished"), path.join(localPlugins, "interactive-ui"));
-  const pluginRoot = writePlugin(path.join(dir, "pkg", "interactive-ui"), "interactive-ui");
+  symlinkSync(path.join(dir, "vanished"), path.join(localPlugins, "critique-axi"));
+  const pluginRoot = writePlugin(path.join(dir, "pkg", "critique-axi"), "critique-axi");
 
-  const result = linkCursorLocalPlugin(localPlugins, pluginRoot, "interactive-ui");
+  const result = linkCursorLocalPlugin(localPlugins, pluginRoot, "critique-axi");
 
   assert.equal(result.status, "repaired");
   assert.equal(path.resolve(readlinkSync(result.target)), pluginRoot);
@@ -238,13 +238,13 @@ test("Cursor registration replaces a dangling symlink", { skip: symlinkSupport.s
 test("Cursor registration preserves the old link when replacement fails", { skip: symlinkSupport.skip }, async () => {
   const dir = tempDir();
   const localPlugins = path.join(dir, "local");
-  const original = writePlugin(path.join(dir, "old", "interactive-ui"), "interactive-ui");
-  const replacement = writePlugin(path.join(dir, "new", "interactive-ui"), "interactive-ui");
+  const original = writePlugin(path.join(dir, "old", "critique-axi"), "critique-axi");
+  const replacement = writePlugin(path.join(dir, "new", "critique-axi"), "critique-axi");
   mkdirSync(localPlugins, { recursive: true });
-  const target = path.join(localPlugins, "interactive-ui");
+  const target = path.join(localPlugins, "critique-axi");
   symlinkSync(original, target);
 
-  const result = linkCursorLocalPlugin(localPlugins, replacement, "interactive-ui", {
+  const result = linkCursorLocalPlugin(localPlugins, replacement, "critique-axi", {
     renameSync: () => {
       throw new Error("replacement failed");
     },
@@ -254,7 +254,7 @@ test("Cursor registration preserves the old link when replacement fails", { skip
   assert.equal(result.status, "unsupported");
   assert.match(result.reason, /replacement failed/);
   assert.equal(path.resolve(readlinkSync(target)), original, "the old registration survives");
-  assert.deepEqual(await readdir(localPlugins), ["interactive-ui"]);
+  assert.deepEqual(await readdir(localPlugins), ["critique-axi"]);
 });
 
 test("Cursor registration reports rather than throws when links cannot be created", () => {
@@ -264,7 +264,7 @@ test("Cursor registration reports rather than throws when links cannot be create
     throw Object.assign(new Error("EPERM: operation not permitted, symlink"), { code: "EPERM" });
   };
 
-  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "interactive-ui", {
+  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "critique-axi", {
     symlinkSync: denied,
   });
 
@@ -277,7 +277,7 @@ test("Cursor registration links with a junction on Windows", () => {
   const dir = tempDir();
   const attempts = [];
 
-  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "interactive-ui", {
+  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "critique-axi", {
     platform: "win32",
     symlinkSync: (target, linkPath, type) => attempts.push(type),
   });
@@ -290,7 +290,7 @@ test("Cursor registration falls back to a symlink when a junction is refused", (
   const dir = tempDir();
   const attempts = [];
 
-  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "interactive-ui", {
+  const result = linkCursorLocalPlugin(path.join(dir, "local"), path.join(dir, "pkg"), "critique-axi", {
     platform: "win32",
     symlinkSync: (target, linkPath, type) => {
       attempts.push(type);
@@ -349,11 +349,11 @@ test("client config locations follow each platform's convention", () => {
 });
 
 test("plugin client launch preserves Windows batch arguments", { skip: process.platform !== "win32" }, async () => {
-  const dir = tempDir("iui plugin client ");
+  const dir = tempDir("critique plugin client ");
   const script = path.join(dir, "copilot-stub.cjs");
   const launcher = path.join(dir, "copilot.cmd");
   const output = path.join(dir, "received.json");
-  const pluginRoot = path.join(dir, "Jane Doe & team", "interactive-ui");
+  const pluginRoot = path.join(dir, "Jane Doe & team", "critique-axi");
   writeFileSync(script, `require("node:fs").writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)))`);
   writeFileSync(launcher, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
 

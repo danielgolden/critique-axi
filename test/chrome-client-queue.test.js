@@ -23,7 +23,7 @@ async function createChromeHarness({
   const source = await readFile(sourceUrl, "utf8");
   // Seed sessionStorage before the client boots, to model a tab whose queue was
   // already persisted by an earlier page load.
-  if (storedQueue) storage.set(`interactive-ui:queued:${sessionData.key}`, JSON.stringify(storedQueue));
+  if (storedQueue) storage.set(`critique-axi:queued:${sessionData.key}`, JSON.stringify(storedQueue));
   const postedToFrame = [];
   const eventSources = [];
   const windowListeners = new Map();
@@ -182,7 +182,7 @@ async function createChromeHarness({
     return el;
   }
 
-  element("iui-session").textContent = JSON.stringify(sessionData);
+  element("critique-session").textContent = JSON.stringify(sessionData);
   const frame = element("artifact");
   frame.dataset.artifactSrc = artifactSrc;
   Object.defineProperty(frame, "src", {
@@ -238,7 +238,7 @@ async function createChromeHarness({
     setTimeout: fakeSetTimeout,
     URL: {
       createObjectURL() {
-        return "blob:iui-test";
+        return "blob:critique-test";
       },
       revokeObjectURL() {},
     },
@@ -352,7 +352,7 @@ async function createChromeHarness({
       return event;
     },
     queued() {
-      return JSON.parse(storage.get("interactive-ui:queued:abc") || "[]");
+      return JSON.parse(storage.get("critique-axi:queued:abc") || "[]");
     },
     reloadCount() {
       return reloadCount;
@@ -483,15 +483,27 @@ test("chrome client replaces queued prompts with the same internal key", async (
   const chrome = await createChromeHarness();
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
-    prompt: { prompt: "Use plan A", selector: "input#plan-a", tag: "choice", text: "Plan A", _iuiQueueKey: "plan" },
+    type: "critique:queuePrompt",
+    prompt: {
+      prompt: "Use plan A",
+      selector: "input#plan-a",
+      tag: "choice",
+      text: "Plan A",
+      _critiqueQueueKey: "plan",
+    },
   });
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
-    prompt: { prompt: "Use plan B", selector: "input#plan-b", tag: "choice", text: "Plan B", _iuiQueueKey: "plan" },
+    type: "critique:queuePrompt",
+    prompt: {
+      prompt: "Use plan B",
+      selector: "input#plan-b",
+      tag: "choice",
+      text: "Plan B",
+      _critiqueQueueKey: "plan",
+    },
   });
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "Apply dark mode", selector: "button#dark", tag: "choice", text: "Dark" },
   });
 
@@ -509,7 +521,7 @@ test("chrome client scrolls new chat bubbles into view above queued prompts", as
   panelScroll.scrollHeight = 1800;
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "Review the title", selector: "h1", tag: "annotation", text: "Title" },
   });
   assert.equal(panelScroll.scrollTop, 1800);
@@ -535,14 +547,16 @@ test("chrome mediates attachment uploads: rate + cumulative-byte ceiling (confus
   });
 
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "invalid",
     mime: "image/png",
     bytes: { byteLength: 16 },
   });
   await flushPromises();
   assert.equal(fetches, 0, "an invalid payload never hits the network");
-  const invalidResult = chrome.postedToFrame.find((m) => m.type === "iui:attachmentResult" && m.localId === "invalid");
+  const invalidResult = chrome.postedToFrame.find(
+    (m) => m.type === "critique:attachmentResult" && m.localId === "invalid",
+  );
   assert.equal(invalidResult.ok, false);
   assert.equal(invalidResult.error, "invalid upload payload");
 
@@ -553,14 +567,14 @@ test("chrome mediates attachment uploads: rate + cumulative-byte ceiling (confus
   const oversized = new Uint8Array(0);
   Object.defineProperty(oversized, "byteLength", { value: 300 * 1024 * 1024, configurable: true });
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "big",
     mime: "image/png",
     bytes: oversized,
   });
   await flushPromises();
   assert.equal(fetches, 0, "quota-exceeding upload never hits the network");
-  const quotaResult = chrome.postedToFrame.find((m) => m.type === "iui:attachmentResult" && m.localId === "big");
+  const quotaResult = chrome.postedToFrame.find((m) => m.type === "critique:attachmentResult" && m.localId === "big");
   assert.equal(quotaResult.ok, false);
   assert.match(quotaResult.error, /Upload limit reached/);
 
@@ -569,7 +583,7 @@ test("chrome mediates attachment uploads: rate + cumulative-byte ceiling (confus
   // here we are exercising the RATE cap, which counts uploads that reached the network.
   for (let i = 0; i < 30; i += 1) {
     chrome.sendFrameMessage({
-      type: "iui:uploadAttachment",
+      type: "critique:uploadAttachment",
       localId: "ok-" + i,
       mime: "image/png",
       bytes: new ArrayBuffer(16),
@@ -579,14 +593,16 @@ test("chrome mediates attachment uploads: rate + cumulative-byte ceiling (confus
   assert.equal(fetches, 30, "the first 30 uploads within the window are allowed");
 
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "throttled",
     mime: "image/png",
     bytes: new ArrayBuffer(16),
   });
   await flushPromises();
   assert.equal(fetches, 30, "the 31st upload in the window is throttled, not sent");
-  const throttled = chrome.postedToFrame.find((m) => m.type === "iui:attachmentResult" && m.localId === "throttled");
+  const throttled = chrome.postedToFrame.find(
+    (m) => m.type === "critique:attachmentResult" && m.localId === "throttled",
+  );
   assert.equal(throttled.ok, false);
   assert.match(throttled.error, /Too many uploads/);
 });
@@ -605,7 +621,7 @@ test("chrome only mediates uploads carrying the current artifact load token", as
   // without the current load token is dropped before the upload handler runs, so
   // the real SDK must stamp it (postArtifactMessage) on every upload.
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     nonce: "n",
     localId: "no-token",
     mime: "image/png",
@@ -614,7 +630,7 @@ test("chrome only mediates uploads carrying the current artifact load token", as
   await flushPromises();
   assert.equal(fetches, 0, "a token-less upload message never reaches the network");
   assert.equal(
-    chrome.postedToFrame.some((m) => m.type === "iui:attachmentResult" && m.localId === "no-token"),
+    chrome.postedToFrame.some((m) => m.type === "critique:attachmentResult" && m.localId === "no-token"),
     false,
     "a token-less upload message gets no result either - it is dropped, not handled",
   );
@@ -622,7 +638,7 @@ test("chrome only mediates uploads carrying the current artifact load token", as
   // The same message stamped with the current load token is mediated normally.
   chrome.sendFrameMessage({
     artifact_load_token: "live-load",
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     nonce: "n",
     localId: "with-token",
     mime: "image/png",
@@ -630,7 +646,7 @@ test("chrome only mediates uploads carrying the current artifact load token", as
   });
   await flushPromises();
   assert.equal(fetches, 1);
-  const result = chrome.postedToFrame.find((m) => m.type === "iui:attachmentResult" && m.localId === "with-token");
+  const result = chrome.postedToFrame.find((m) => m.type === "critique:attachmentResult" && m.localId === "with-token");
   assert.equal(result.ok, true);
 });
 
@@ -717,7 +733,7 @@ test("a current load token accepts artifact messages before the frame load event
   const currentToken = chrome.artifactLoadToken();
   chrome.sendFrameMessage({
     artifact_load_token: currentToken,
-    type: "iui:artifactAssetFailure",
+    type: "critique:artifactAssetFailure",
     detail: "current asset before load",
   });
   await flushPromises();
@@ -741,13 +757,13 @@ test("stale artifact messages are ignored until the current frame load", async (
   await flushPromises();
   chrome.sendFrameMessage({
     artifact_load_token: oldToken,
-    type: "iui:reviewState",
+    type: "critique:reviewState",
     state: { card: { selector: "h1", text: "stale" } },
   });
-  chrome.sendFrameMessage({ artifact_load_token: oldToken, type: "iui:scroll", x: 8, y: 44 });
+  chrome.sendFrameMessage({ artifact_load_token: oldToken, type: "critique:scroll", x: 8, y: 44 });
   chrome.sendFrameMessage({
     artifact_load_token: oldToken,
-    type: "iui:artifactAssetFailure",
+    type: "critique:artifactAssetFailure",
     detail: "stale asset",
   });
   await flushPromises();
@@ -758,16 +774,16 @@ test("stale artifact messages are ignored until the current frame load", async (
   );
   chrome.frame.dispatch("load");
   assert.equal(
-    chrome.postedToFrame.some((message) => message.type === "iui:restoreReviewState"),
+    chrome.postedToFrame.some((message) => message.type === "critique:restoreReviewState"),
     false,
   );
-  const restoredScroll = chrome.postedToFrame.filter((message) => message.type === "iui:restoreScroll").at(-1);
+  const restoredScroll = chrome.postedToFrame.filter((message) => message.type === "critique:restoreScroll").at(-1);
   assert.equal(restoredScroll.x, 0);
   assert.equal(restoredScroll.y, 0);
 
   chrome.sendFrameMessage({
     artifact_load_token: chrome.artifactLoadToken(),
-    type: "iui:artifactAssetFailure",
+    type: "critique:artifactAssetFailure",
     detail: "current asset",
   });
   await flushPromises();
@@ -817,13 +833,19 @@ test("chrome client strips the internal queue key before posting prompts", async
   });
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
-    prompt: { prompt: "Use plan B", selector: "input#plan-b", tag: "choice", text: "Plan B", _iuiQueueKey: "plan" },
+    type: "critique:queuePrompt",
+    prompt: {
+      prompt: "Use plan B",
+      selector: "input#plan-b",
+      tag: "choice",
+      text: "Plan B",
+      _critiqueQueueKey: "plan",
+    },
   });
   chrome.element("send").onclick();
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:requestSnapshot");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:requestSnapshot");
 
-  chrome.sendFrameMessage({ type: "iui:snapshot", snapshot: "uid=1 body" });
+  chrome.sendFrameMessage({ type: "critique:snapshot", snapshot: "uid=1 body" });
   await flushPromises();
 
   assert.equal(posts.length, 1);
@@ -845,13 +867,13 @@ test("chrome send and end carries the end intent with queued prompts", async () 
   });
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "Ship this", selector: "button#ship", tag: "choice", text: "Ship" },
   });
   chrome.element("sendAndEnd").onclick();
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:requestSnapshot");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:requestSnapshot");
 
-  chrome.sendFrameMessage({ type: "iui:snapshot", snapshot: "uid=1 body" });
+  chrome.sendFrameMessage({ type: "critique:snapshot", snapshot: "uid=1 body" });
   await flushPromises();
   await flushPromises();
 
@@ -903,16 +925,16 @@ test("chrome send and end during an in-flight submit still ends after the submit
   });
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "Ship this", selector: "button#ship", tag: "choice", text: "Ship" },
   });
   chrome.element("send").onclick();
-  chrome.sendFrameMessage({ type: "iui:snapshot", snapshot: "uid=1 body" });
+  chrome.sendFrameMessage({ type: "critique:snapshot", snapshot: "uid=1 body" });
   await flushPromises();
   assert.equal(posts.length, 1);
 
   chrome.element("sendAndEnd").onclick();
-  chrome.sendFrameMessage({ type: "iui:snapshot", snapshot: "uid=1 body" });
+  chrome.sendFrameMessage({ type: "critique:snapshot", snapshot: "uid=1 body" });
   await flushPromises();
   assert.equal(posts.length, 1);
 
@@ -939,13 +961,13 @@ test("Cmd/Ctrl+I toggles annotation mode from the chrome document, regardless of
   const metaEvent = chrome.dispatchDocumentKeydown({ key: "i", metaKey: true });
   assert.equal(metaEvent.defaultPrevented, true);
   assert.equal(chrome.element("annotation")["aria-pressed"], "false");
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:setAnnotationMode");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:setAnnotationMode");
   assert.equal(chrome.postedToFrame.at(-1).enabled, false);
 
   const ctrlEvent = chrome.dispatchDocumentKeydown({ key: "I", ctrlKey: true });
   assert.equal(ctrlEvent.defaultPrevented, true);
   assert.equal(chrome.element("annotation")["aria-pressed"], "true");
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:setAnnotationMode");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:setAnnotationMode");
   assert.equal(chrome.postedToFrame.at(-1).enabled, true);
 });
 
@@ -985,22 +1007,22 @@ test("chrome client reads the mode toggle hotkey from the session bootstrap", as
   const bootstrapHotkeyEvent = chrome.dispatchDocumentKeydown({ key: "K", metaKey: true });
   assert.equal(bootstrapHotkeyEvent.defaultPrevented, true);
   assert.equal(chrome.element("annotation")["aria-pressed"], "false");
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:setAnnotationMode");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:setAnnotationMode");
   assert.equal(chrome.postedToFrame.at(-1).enabled, false);
 });
 
 test("chrome client toggles annotation mode when the artifact SDK requests it via postMessage", async () => {
   const chrome = await createChromeHarness();
 
-  chrome.sendFrameMessage({ type: "iui:toggleAnnotationMode" });
+  chrome.sendFrameMessage({ type: "critique:toggleAnnotationMode" });
 
   assert.equal(chrome.element("annotation")["aria-pressed"], "false");
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:setAnnotationMode");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:setAnnotationMode");
   assert.equal(chrome.postedToFrame.at(-1).enabled, false);
 
-  chrome.sendFrameMessage({ type: "iui:toggleAnnotationMode" });
+  chrome.sendFrameMessage({ type: "critique:toggleAnnotationMode" });
   assert.equal(chrome.element("annotation")["aria-pressed"], "true");
-  assert.equal(chrome.postedToFrame.at(-1).type, "iui:setAnnotationMode");
+  assert.equal(chrome.postedToFrame.at(-1).type, "critique:setAnnotationMode");
   assert.equal(chrome.postedToFrame.at(-1).enabled, true);
 });
 
@@ -1010,12 +1032,12 @@ test("chrome client ignores annotation mode toggles after the session ends", asy
   chrome.dispatchDocumentKeydown({ key: "i", metaKey: true });
   assert.equal(chrome.element("annotation")["aria-pressed"], "false");
 
-  chrome.sendFrameMessage({ type: "iui:endSession" });
+  chrome.sendFrameMessage({ type: "critique:endSession" });
   await flushPromises();
   const afterEndPostCount = chrome.postedToFrame.length;
 
   chrome.dispatchDocumentKeydown({ key: "i", metaKey: true });
-  chrome.sendFrameMessage({ type: "iui:toggleAnnotationMode" });
+  chrome.sendFrameMessage({ type: "critique:toggleAnnotationMode" });
 
   assert.equal(chrome.element("annotation")["aria-pressed"], "false");
   assert.equal(chrome.postedToFrame.length, afterEndPostCount);
@@ -1066,7 +1088,7 @@ test("a reachable-but-slow dev server is never reported as a fatal failure", asy
   );
 });
 
-test("an artifact that sends iui:ready is never probed as unavailable", async () => {
+test("an artifact that sends critique:ready is never probed as unavailable", async () => {
   const posts = [];
   const chrome = await createChromeHarness({
     artifactSrc: "http://127.0.0.1:41000/",
@@ -1079,7 +1101,7 @@ test("an artifact that sends iui:ready is never probed as unavailable", async ()
   chrome.element("artifact").dispatch("load");
   chrome.sendFrameMessage({
     artifact_load_token: chrome.artifactLoadToken(),
-    type: "iui:ready",
+    type: "critique:ready",
   });
   await flushPromises();
   chrome.runTimers(30000);
@@ -1106,7 +1128,7 @@ test("a local asset failure inside the artifact is reported as a fatal artifact 
   });
 
   chrome.sendFrameMessage({
-    type: "iui:artifactAssetFailure",
+    type: "critique:artifactAssetFailure",
     detail: "<img> could not load /artifact/abc/logo.png",
   });
   await flushPromises();
@@ -1127,7 +1149,7 @@ test("chrome uploads captured attachment bytes and reports the server id to the 
 
   const bytes = new Uint8Array([1, 2, 3]).buffer;
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "att-1",
     name: "mock.png",
     mime: "image/png",
@@ -1140,7 +1162,7 @@ test("chrome uploads captured attachment bytes and reports the server id to the 
   assert.equal(requests[0].options.headers["content-type"], "image/png");
   assert.equal(requests[0].options.body, bytes);
   const result = chrome.postedToFrame.at(-1);
-  assert.equal(result.type, "iui:attachmentResult");
+  assert.equal(result.type, "critique:attachmentResult");
   assert.equal(result.localId, "att-1");
   assert.equal(result.ok, true);
   assert.equal(result.id, "a".repeat(64) + ".png");
@@ -1151,7 +1173,7 @@ test("chrome reports an upload failure back to the card", async () => {
     fetchImpl: async () => ({ ok: false, json: async () => ({ error: "unsupported image type" }) }),
   });
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "att-9",
     name: "bad.svg",
     mime: "image/svg+xml",
@@ -1159,7 +1181,7 @@ test("chrome reports an upload failure back to the card", async () => {
   });
   await flushPromises();
   const result = chrome.postedToFrame.at(-1);
-  assert.equal(result.type, "iui:attachmentResult");
+  assert.equal(result.type, "critique:attachmentResult");
   assert.equal(result.localId, "att-9");
   assert.equal(result.ok, false);
   assert.equal(result.error, "unsupported image type");
@@ -1174,7 +1196,7 @@ test("chrome renders queued-prompt attachment thumbnails from the server endpoin
   const chrome = await createChromeHarness();
   const id = "a".repeat(64) + ".png";
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "", selector: "h1", tag: "annotation", text: "", attachments: [{ id, name: "mock.png" }] },
   });
   const html = chrome.element("annotationPills").innerHTML;
@@ -1185,13 +1207,13 @@ test("chrome renders queued-prompt attachment thumbnails from the server endpoin
 });
 
 test("a queued prompt over the thumbnail limit shows the hidden images as a +N badge (W-A)", async () => {
-  // INTERACTIVE_UI_MAX_ATTACHMENTS_PER_PROMPT is configurable, so a prompt can legitimately
+  // CRITIQUE_AXI_MAX_ATTACHMENTS_PER_PROMPT is configurable, so a prompt can legitimately
   // carry more images than the compact pill can show. The overflow must be counted, not
   // silently dropped - otherwise the queue looks like it lost the extra attachments.
   const chrome = await createChromeHarness();
   const attachments = Array.from({ length: 7 }, (_, i) => ({ id: String(i).repeat(64) + ".png", name: `i${i}.png` }));
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "seven", selector: "h1", tag: "annotation", text: "", attachments },
   });
   const html = chrome.element("annotationPills").innerHTML;
@@ -1204,7 +1226,7 @@ test("a queued prompt at or under the thumbnail limit shows no +N badge (W-A)", 
   const chrome = await createChromeHarness();
   const attachments = Array.from({ length: 4 }, (_, i) => ({ id: String(i).repeat(64) + ".png", name: `i${i}.png` }));
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "four", selector: "h1", tag: "annotation", text: "", attachments },
   });
   const html = chrome.element("annotationPills").innerHTML;
@@ -1216,7 +1238,7 @@ test("the +N badge stays singular for a single hidden image (W-A)", async () => 
   const chrome = await createChromeHarness();
   const attachments = Array.from({ length: 5 }, (_, i) => ({ id: String(i).repeat(64) + ".png", name: `i${i}.png` }));
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "five", selector: "h1", tag: "annotation", text: "", attachments },
   });
   assert.match(chrome.element("annotationPills").innerHTML, /title="1 more image"/);
@@ -1233,7 +1255,7 @@ test("chrome rejects an over-cap image before it hits the network", async () => 
   });
   const bytes = new Uint8Array([1, 2, 3, 4, 5, 6]).buffer; // 6 bytes > 4-byte cap
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "att-x",
     name: "big.png",
     mime: "image/png",
@@ -1242,7 +1264,7 @@ test("chrome rejects an over-cap image before it hits the network", async () => 
   await flushPromises();
   assert.equal(requests.length, 0, "an over-cap image must not be uploaded");
   const result = chrome.postedToFrame.at(-1);
-  assert.equal(result.type, "iui:attachmentResult");
+  assert.equal(result.type, "critique:attachmentResult");
   assert.equal(result.localId, "att-x");
   assert.equal(result.ok, false);
   assert.match(result.error, /larger than/);
@@ -1256,7 +1278,7 @@ test("a poisoned attachments array cannot wedge the queue or the tab (E5)", asyn
   // the render, so the poison survives in sessionStorage and re-throws on every
   // reload, wedging the tab for good.
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "poison", selector: "h1", tag: "annotation", text: "", attachments: [null] },
   });
 
@@ -1269,7 +1291,7 @@ test("only well-formed attachment refs survive the enqueue path (E5)", async () 
   const good = "a".repeat(64) + ".png";
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: {
       prompt: "mixed",
       selector: "h1",
@@ -1289,7 +1311,7 @@ test("a non-array attachments field cannot wedge the queue (E5)", async () => {
   const chrome = await createChromeHarness();
 
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "bad", selector: "h1", tag: "annotation", text: "", attachments: "not-an-array" },
   });
 
@@ -1320,7 +1342,7 @@ test("the chrome never honors an attachment delete driven by the artifact iframe
   // not yet queued in ANOTHER tab. Honoring this delete lets one tab (or a
   // malicious artifact) destroy bytes another live card still needs, which then
   // fails as not-found on send. Reclamation belongs to the reference-aware sweeper.
-  chrome.sendFrameMessage({ type: "iui:removeAttachment", id: "a".repeat(64) + ".png" });
+  chrome.sendFrameMessage({ type: "critique:removeAttachment", id: "a".repeat(64) + ".png" });
   await flushPromises();
 
   assert.deepEqual(
@@ -1347,14 +1369,14 @@ test("a queued attachment ref is projected to primitives, not kept by reference 
   const hostile = { id, name: "ok.png", big: 10n };
   hostile.self = hostile;
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "hostile", selector: "h1", tag: "annotation", text: "", attachments: [hostile] },
   });
 
   assert.deepEqual(chrome.queued()[0].attachments, [{ id, name: "ok.png" }]);
 
   chrome.element("send").onclick();
-  chrome.sendFrameMessage({ type: "iui:snapshot", snapshot: "uid=1 body" });
+  chrome.sendFrameMessage({ type: "critique:snapshot", snapshot: "uid=1 body" });
   await flushPromises();
 
   assert.equal(posts.length, 1, "the queue is still sendable");
@@ -1365,7 +1387,7 @@ test("a non-string attachment name is dropped rather than carried (E5)", async (
   const chrome = await createChromeHarness();
   const id = "b".repeat(64) + ".png";
   chrome.sendFrameMessage({
-    type: "iui:queuePrompt",
+    type: "critique:queuePrompt",
     prompt: { prompt: "x", selector: "h1", tag: "annotation", text: "", attachments: [{ id, name: { evil: true } }] },
   });
   assert.deepEqual(chrome.queued()[0].attachments, [{ id }]);
@@ -1392,7 +1414,7 @@ test("the chrome bounds concurrent in-flight uploads (D8)", async () => {
   // holding eight large bodies (structured clones + server buffers) concurrently.
   for (let i = 0; i < 8; i += 1) {
     chrome.sendFrameMessage({
-      type: "iui:uploadAttachment",
+      type: "critique:uploadAttachment",
       localId: "u-" + i,
       mime: "image/png",
       bytes: new ArrayBuffer(16),
@@ -1405,7 +1427,7 @@ test("the chrome bounds concurrent in-flight uploads (D8)", async () => {
   // the card can retry once capacity frees.
   const refused = chrome.postedToFrame.filter(
     (m) =>
-      m.type === "iui:attachmentResult" &&
+      m.type === "critique:attachmentResult" &&
       m.ok === false &&
       /in flight|in-flight|concurrent|Wait a moment/i.test(m.error || ""),
   );
@@ -1432,7 +1454,7 @@ test("a settled upload frees an in-flight slot for the next (D8)", async () => {
   // Fill the in-flight bound.
   for (let i = 0; i < 4; i += 1) {
     chrome.sendFrameMessage({
-      type: "iui:uploadAttachment",
+      type: "critique:uploadAttachment",
       localId: "a-" + i,
       mime: "image/png",
       bytes: new ArrayBuffer(16),
@@ -1447,7 +1469,7 @@ test("a settled upload frees an in-flight slot for the next (D8)", async () => {
   await flushPromises();
 
   chrome.sendFrameMessage({
-    type: "iui:uploadAttachment",
+    type: "critique:uploadAttachment",
     localId: "next",
     mime: "image/png",
     bytes: new ArrayBuffer(16),
