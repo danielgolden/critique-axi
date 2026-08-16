@@ -99,7 +99,7 @@ test("a non-version invocation still runs the telemetry init the fast path skips
     await rm(stateParent, { recursive: true, force: true });
   });
 
-  await execFileAsync(process.execPath, [BIN, "design"], {
+  await execFileAsync(process.execPath, [BIN, "stop"], {
     env: {
       ...process.env,
       LAVISH_AXI_STATE_DIR: stateDir,

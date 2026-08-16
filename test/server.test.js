@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer, request as httpRequest } from "node:http";
+import { request as httpRequest } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -15,7 +15,6 @@ import {
   createChromeHtml,
   createSdkJs,
   displayPathParts,
-  exportContentDisposition,
   extractArtifactHead,
   hasLiveReloadRootOptIn,
   hostnameFromHostHeader,
@@ -23,7 +22,6 @@ import {
   isAllowedRequestHost,
   readAttachmentUploadBody,
   resolveArtifactAsset,
-  resolveDesignAssetPath,
   resolveIdleTimeoutMs,
   resolveWatchTarget,
   serve,
@@ -162,13 +160,6 @@ test("server serves chrome styles from a dedicated source file", async () => {
   assert.match(source, /chrome\.css/);
   assert.match(html, /<link rel="stylesheet" href="\/chrome\.css">/);
   assert.doesNotMatch(html, /<style>/);
-});
-
-test("export content disposition uses a safe fallback and encoded UTF-8 filename", () => {
-  assert.equal(
-    exportContentDisposition('/tmp/résumé "draft"\n.html'),
-    "attachment; filename=\"r_sum_ _draft__.export.html\"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%22draft%22%0A.export.html",
-  );
 });
 
 test("artifact assets resolve within the artifact directory", async () => {
@@ -313,26 +304,6 @@ test("annotation hover remains active while another element is selected", () => 
   assert.doesNotMatch(js, /\|\|selected\)return/);
   assert.match(js, /if \(target === selected\) return/);
   assert.match(js, /if \(hovered && hovered !== selected\) clearHighlight\(hovered\)/);
-});
-
-test("artifact SDK injects every shared mermaid node helper as a same-scope const", () => {
-  const js = createSdkJs("abc");
-
-  for (const name of ["isMermaidSvg", "readNodeLabel", "mermaidNodeElement", "mermaidNodeFrom"]) {
-    assert.match(js, new RegExp(`const ${name}=`));
-  }
-  // mermaidNodeFrom calls mermaidNodeElement, so the resolver must reach the
-  // SDK's mermaidHelpers bundle or the browser would ReferenceError on click.
-  assert.match(js, /const mermaidHelpers=\{[^}]*mermaidNodeElement[^}]*\}/);
-});
-
-test("annotation hover and click resolve to the same Mermaid node element", () => {
-  const js = createSdkJs("abc");
-
-  assert.match(js, /function annotationTargetEl/);
-  assert.match(js, /mermaidNodeElement\(el\) \|\| el/);
-  assert.match(js, /hovered = target/);
-  assert.match(js, /anchor = annotationTargetEl\(target\)/);
 });
 
 test("annotation mode forces the artifact cursor to default", () => {
@@ -595,52 +566,6 @@ test("overflow menu offers reload, snapshot copy, and end session actions", asyn
   assert.match(js, /event\.key === "Escape"/);
 });
 
-test("overflow menu offers a standalone HTML export that downloads a portable file", async () => {
-  const html = createChromeHtml({ key: "abc", file: "/tmp/artifact.html" });
-  const js = await chromeClientSource();
-
-  assert.match(html, /id="exportArtifact"[^<]*>.*Export standalone HTML/);
-  assert.match(js, /const exportArtifactButton/);
-  assert.match(js, /async function exportArtifact/);
-  assert.match(js, /fetch\("\/api\/" \+ key \+ "\/export"\)/);
-  assert.match(js, /link\.download = exportFileName\(\)/);
-  assert.match(js, /exportArtifactButton\.onclick = exportArtifact/);
-});
-
-test("overflow menu offers publishing an ht-ml.app link via a share dialog", async () => {
-  const html = createChromeHtml({ key: "abc", file: "/tmp/artifact.html" });
-  const js = await chromeClientSource();
-  const css = await chromeCssSource();
-
-  assert.match(html, /id="shareArtifact"[^<]*>.*Publish link/);
-  assert.match(html, /id="shareDialog"/);
-  assert.match(
-    html,
-    /Publish to <a class="share-link" href="https:\/\/ht-ml\.app" target="_blank" rel="noopener noreferrer">ht-ml\.app<\/a>/,
-  );
-  assert.match(html, /third-party hosting service, not part of Lavish/);
-  assert.match(html, /id="sharePassword"/);
-  assert.match(html, /id="shareUpdateKey"/);
-  assert.match(html, /Without a password, the page is PUBLIC/);
-  assert.match(html, /With a password, the page is PRIVATE/);
-  assert.doesNotMatch(html, /Everything published is public/);
-  assert.doesNotMatch(html, /Get a public link/);
-  assert.match(css, /\.share-overlay/);
-  assert.match(css, /\.share-overlay\{[^}]*z-index:80;/);
-  assert.match(css, /\.share-card/);
-  assert.match(css, /\.share-link/);
-  assert.match(css, /box-shadow:var\(--shadow-floating\)/);
-  // The codebase has no global [hidden] rule, so display-setting overlays need explicit
-  // [hidden] rules or they show through before they should (e.g. the result block).
-  assert.match(css, /\.share-overlay\[hidden\]\{display:none;?\}/);
-  assert.match(css, /\.share-result\[hidden\]\{display:none;?\}/);
-  assert.match(js, /const shareArtifactButton/);
-  assert.match(js, /async function publishShare/);
-  assert.match(js, /fetch\("\/api\/" \+ key \+ "\/share"/);
-  assert.match(js, /shareUrlInput\.value = data\.url/);
-  assert.match(js, /shareUpdateKeyInput\.value = data\.update_key/);
-});
-
 test("copy DOM snapshot requests a fresh snapshot and copies it to the clipboard", async () => {
   const js = await chromeClientSource();
 
@@ -887,62 +812,6 @@ test("hot reload resets iframe src instead of crossing sandbox location", async 
   assert.match(js, /artifact-loads\/begin/);
 });
 
-test("artifact SDK reports only stable severe layout failures after fonts, resize, and animations settle", () => {
-  const js = createSdkJs("abc", 7, "load-token");
-
-  assert.match(js, /const artifactLoadToken="load-token"/);
-  assert.match(js, /artifact_load_token: String\(artifactLoadToken \|\| ""\)/);
-  assert.match(js, /document\.fonts\?\.ready/);
-  assert.match(js, /new ResizeObserver\(scheduleFinish\)/);
-  assert.match(js, /document\.getAnimations/);
-  assert.match(js, /activeAnimationTargets/);
-  assert.match(js, /if \(finite\.length === 0\) return true/);
-  assert.match(js, /function waitForDomHydrationQuiescence/);
-  assert.match(js, /document\.readyState === "complete" && domHydrationQuiescent/);
-  assert.match(js, /isAnimationAssociatedWithElement/);
-  assert.match(js, /findStableLayoutFindings/);
-  assert.match(js, /postArtifactMessage\(["']lavish:layoutDiagnostics["']/);
-  assert.match(js, /target_presence_complete/);
-  assert.match(js, /page-horizontal-overflow/);
-  assert.match(js, /clipped-text/);
-  assert.match(js, /overlapping-text/);
-  assert.doesNotMatch(js, /element-scroll-overflow/);
-  assert.doesNotMatch(js, /element-parent-overflow/);
-});
-
-test("artifact SDK verifies severe clipping from direct rendered text fragments", () => {
-  const js = createSdkJs("abc");
-
-  assert.match(js, /function textFragmentsForAudit/);
-  assert.match(js, /document\.createRange\(\)/);
-  assert.match(js, /range\.getClientRects\(\)/);
-  assert.match(js, /classifySevereTextOverflow/);
-  assert.match(js, /isSemanticTextBoundary/);
-  assert.match(js, /isStandardVisuallyHidden/);
-  assert.match(js, /isIntentionalTextTruncation/);
-  assert.match(js, /clippingBoundariesFor/);
-  assert.match(js, /auditRequiredControlBounds/);
-  assert.match(js, /viewport-unreachable-control/);
-  assert.match(js, /auditUnreachableLeftText/);
-  assert.match(js, /viewport-unreachable-content/);
-  assert.match(js, /hasStandardVisuallyHiddenAncestor/);
-  assert.match(js, /rootVerticalScrollLocked/);
-  assert.match(js, /hasReachableVerticalScrollerAncestor/);
-});
-
-test("artifact SDK reports only near-total occlusion by an opaque sibling", () => {
-  const js = createSdkJs("abc");
-
-  assert.match(js, /function opaqueSiblingBlocker/);
-  assert.match(js, /backgroundIsOpaque/);
-  assert.match(js, /filter\(\(el\) => !isExcludedLayoutAuditElement\(el\)\)/);
-  assert.match(js, /hasStandardVisuallyHiddenAncestor/);
-  assert.match(js, /hasVisualMaskAncestor/);
-  assert.match(js, /isDiagramLayoutElement/);
-  assert.match(js, /isNearTotalOcclusion/);
-  assert.match(js, /minRatio = 0\.9/);
-});
-
 test("artifact SDK reports its scroll position and restores it on request", () => {
   const js = createSdkJs("abc");
 
@@ -1072,30 +941,6 @@ test("session URLs use the configured linkHost while binding to loopback", async
     const body = await res.json();
 
     assert.match(body.url, new RegExp(`^http://host\\.example:${server.port}/session/`));
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("session URLs can disable the layout gate for one open", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const res = await fetch(`http://127.0.0.1:${server.port}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact, noGate: true }),
-    });
-    const body = await res.json();
-
-    assert.match(body.url, /[?&]no-gate=1/);
-    const chrome = await (await fetch(body.url)).text();
-    assert.match(chrome, /<body class="lavish">/);
-    assert.match(chrome, /id="layoutGateOverlay" hidden/);
-    assert.match(chrome, /"layoutGateEnabled":false/);
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -1772,207 +1617,6 @@ test("/artifact still rejects lexical .. traversal that reaches the server unnor
   }
 });
 
-test("/whiteboard-assets refuses escaping symlinks and .. traversal but still serves its bundle", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const outside = await mkdtemp(path.join(tmpdir(), "lavish-outside-"));
-  const assetsDir = path.join(dir, "whiteboard-assets");
-  await mkdir(assetsDir);
-  await writeFile(path.join(assetsDir, "whiteboard.js"), "// fake bundle\n");
-  await writeFile(path.join(outside, "secret.txt"), "outside-secret\n");
-  await symlink(path.join(outside, "secret.txt"), path.join(assetsDir, "leak.txt"));
-  await writeFile(path.join(dir, "sibling-secret.txt"), "outside-secret\n");
-  const server = await serve({
-    port: 0,
-    stateFile: path.join(dir, "state.json"),
-    version: "9.9.9-test",
-    whiteboardAssetsDir: assetsDir,
-  });
-  try {
-    const bundle = await fetch(`http://127.0.0.1:${server.port}/whiteboard-assets/whiteboard.js`);
-    assert.equal(bundle.status, 200);
-    assert.match(await bundle.text(), /fake bundle/);
-
-    const leak = await rawRequest(server.port, "/whiteboard-assets/leak.txt");
-    assert.equal(leak.status, 403);
-    assert.doesNotMatch(leak.body, /outside-secret/);
-
-    const traversal = await rawRequest(server.port, "/whiteboard-assets/../sibling-secret.txt");
-    assert.equal(traversal.status, 403);
-    assert.doesNotMatch(traversal.body, /outside-secret/);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-    await rm(outside, { recursive: true, force: true });
-  }
-});
-
-test("detected layout warnings leave the long-poll pending and never wake an agent", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const load = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, load));
-
-    const pollPromise = fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=600`).then((res) =>
-      res.json(),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const diagnostics = await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...artifactMutation(load, { artifact_pass_sequence: 1 }),
-        complete: true,
-        viewport_width: 720,
-        findings: [
-          { selector: "html", kind: "page-horizontal-overflow", overflowPx: 12, viewportWidth: 720, severity: "error" },
-        ],
-      }),
-    });
-    const recorded = await diagnostics.json();
-    assert.equal(recorded.status, "recorded");
-    assert.equal(recorded.active_count, 1);
-    assert.equal(recorded.warnings[0].status, "open");
-
-    // The poll must run out its bounded timeout rather than return on detection.
-    assert.deepEqual(await pollPromise, { status: "waiting" });
-
-    const inbox = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
-    assert.equal(inbox.warnings.length, 1);
-    assert.equal(inbox.warnings[0].active, true);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("queueing selected warnings wakes the poll as one ordinary prompt", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const load = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, load));
-    const recorded = await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...artifactMutation(load, { artifact_pass_sequence: 1 }),
-        complete: true,
-        viewport_width: 1440,
-        findings: [
-          { selector: "button", kind: "clipped-control", axis: "horizontal", overflowPx: 20, severity: "error" },
-          { selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 30, severity: "error" },
-        ],
-      }),
-    }).then((res) => res.json());
-    assert.equal(recorded.active_count, 2);
-
-    const queued = await fetch(`${base}/api/${key}/layout-warnings/queue`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ids: [recorded.warnings[0].id] }),
-    }).then((res) => res.json());
-    assert.equal(queued.queued_count, 1);
-    assert.equal(queued.prompt.target.warnings.length, 1);
-    // Both warnings stay unresolved: queueing is a request, not a fix.
-    assert.equal(queued.warnings.filter((warning) => warning.active).length, 2);
-    assert.equal(queued.warnings[0].status, "open");
-
-    const beforeSend = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
-    assert.equal(beforeSend.warnings[0].status, "open");
-
-    await fetch(`${base}/api/${key}/prompts`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({
-        prompts: [
-          {
-            uid: "",
-            prompt: queued.prompt.prompt,
-            selector: "",
-            tag: "layout-warnings",
-            text: queued.prompt.text,
-            target: queued.prompt.target,
-          },
-        ],
-      }),
-    });
-
-    const afterSend = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
-    assert.equal(afterSend.warnings[0].status, "queued");
-
-    const poll = await fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=1000`).then((res) =>
-      res.json(),
-    );
-    assert.equal(poll.status, "feedback");
-    assert.equal(poll.prompts.length, 1);
-    assert.equal(poll.prompts[0].tag, "layout-warnings");
-    assert.equal(poll.prompts[0].target.warnings[0].id, recorded.warnings[0].id);
-    assert.equal("layout_warnings" in poll, false, "no parallel agent protocol at the CLI boundary");
-    assert.equal("artifact_failures" in poll, false);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("warning-only layout observations never enter the inbox", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const load = await beginArtifactLoad(base, key);
-
-    const response = await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...artifactMutation(load, { artifact_pass_sequence: 1 }),
-        complete: true,
-        viewport_width: 720,
-        findings: [{ selector: ".accent", kind: "element-parent-overflow", overflowPx: 20, severity: "warning" }],
-      }),
-    });
-    const recorded = await response.json();
-    assert.equal(recorded.active_count, 0);
-    assert.deepEqual(recorded.warnings, []);
-
-    const poll = await fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=25`).then((res) =>
-      res.json(),
-    );
-    assert.deepEqual(poll, { status: "waiting" });
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("a fatal artifact failure still wakes the poll without user action", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
   const artifact = path.join(dir, "artifact.html");
@@ -2027,13 +1671,11 @@ test("the artifact revision advances on each begun artifact load", async () => {
 
     const firstLoad = await beginArtifactLoad(base, key);
     const firstHtml = await fetch(artifactLoadUrl(base, key, firstLoad)).then((res) => res.text());
-    const first = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
     const secondLoad = await beginArtifactLoad(base, key);
     await fetch(artifactLoadUrl(base, key, secondLoad));
-    const second = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
 
-    assert.equal(first.revision, 1);
-    assert.equal(second.revision, 2);
+    assert.equal(firstLoad.artifact_revision, 1);
+    assert.equal(secondLoad.artifact_revision, 2);
     assert.match(
       firstHtml,
       new RegExp(`sdk\\.js\\?key=[^"&]+&artifact_revision=1&artifact_load_token=${firstLoad.artifact_load_token}`),
@@ -2060,12 +1702,10 @@ test("the artifact availability probe does not advance the artifact revision", a
 
     const load = await beginArtifactLoad(base, key);
     await fetch(artifactLoadUrl(base, key, load, { probe: true }));
-    const probed = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
-    assert.equal(probed.revision, 1);
+    assert.equal(load.artifact_revision, 1);
     const nextLoad = await beginArtifactLoad(base, key);
     await fetch(artifactLoadUrl(base, key, nextLoad));
-    const loaded = await fetch(`${base}/api/${key}/layout-warnings`).then((res) => res.json());
-    assert.equal(loaded.revision, 2);
+    assert.equal(nextLoad.artifact_revision, 2);
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -2104,8 +1744,7 @@ test("an older overlapping begin request cannot replace the current epoch", asyn
 
     const currentDocument = await fetch(artifactLoadUrl(base, key, currentLoad));
     assert.equal(currentDocument.status, 200);
-    const revision = await fetch(`${base}/api/${key}/layout-warnings`).then((response) => response.json());
-    assert.equal(revision.revision, currentLoad.artifact_revision);
+    assert.equal(currentLoad.artifact_revision, 1);
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -2152,8 +1791,7 @@ test("begin-load requires the current chrome handoff before any first or direct 
     assert.equal(directArtifact.status, 409);
     assert.match(directArtifact.headers.get("content-type") || "", /text\/html/);
     assert.match(await directArtifact.text(), /Artifact load expired/);
-    const revision = await fetch(`${base}/api/${key}/layout-warnings`).then((response) => response.json());
-    assert.equal(revision.revision, firstLoad.artifact_revision);
+    assert.equal(firstLoad.artifact_revision, 1);
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -2337,21 +1975,6 @@ test("a newer begun load fences stale document and artifact mutations", async ()
     const pollPromise = fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=100`).then((res) =>
       res.json(),
     );
-    const staleDiagnostic = await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(
-        artifactMutation(firstLoad, {
-          artifact_pass_sequence: 1,
-          complete: true,
-          target_presence_complete: true,
-          viewport_width: 1440,
-          findings: [{ selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 20, severity: "error" }],
-        }),
-      ),
-    });
-    assert.equal(staleDiagnostic.status, 200);
-    assert.equal((await staleDiagnostic.json()).status, "stale");
 
     const staleFailure = await fetch(`${base}/api/${key}/artifact-failures`, {
       method: "POST",
@@ -2366,232 +1989,17 @@ test("a newer begun load fences stale document and artifact mutations", async ()
     assert.equal((await staleFailure.json()).status, "stale");
     assert.deepEqual(await pollPromise, { status: "waiting" });
 
-    const currentDiagnostic = await fetch(`${base}/api/${key}/layout-diagnostics`, {
+    const currentFailure = await fetch(`${base}/api/${key}/artifact-failures`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(
         artifactMutation(secondLoad, {
-          artifact_pass_sequence: 1,
-          complete: true,
-          target_presence_complete: true,
-          viewport_width: 1440,
-          findings: [{ selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 20, severity: "error" }],
+          failures: [{ kind: "artifact-asset-unavailable", detail: "current asset" }],
         }),
       ),
     });
-    assert.equal(currentDiagnostic.status, 200);
-    assert.equal((await currentDiagnostic.json()).status, "recorded");
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("stale diagnostic passes are ignored after a newer artifact load", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const finding = { selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 27, severity: "error" };
-    const record = (load, body) =>
-      fetch(`${base}/api/${key}/layout-diagnostics`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(artifactMutation(load, { target_presence_complete: true, ...body })),
-      }).then((res) => res.json());
-
-    const firstLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, firstLoad));
-    await record(firstLoad, { artifact_pass_sequence: 1, complete: true, viewport_width: 1440, findings: [finding] });
-    const secondLoad = await beginArtifactLoad(base, key);
-    const stale = await record(secondLoad, {
-      artifact_load_token: firstLoad.artifact_load_token,
-      artifact_revision: firstLoad.artifact_revision,
-      artifact_pass_sequence: 2,
-      complete: true,
-      viewport_width: 1440,
-      findings: [],
-    });
-
-    assert.equal(stale.status, "stale");
-    assert.equal(stale.warnings[0].status, "open");
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("stale layout prompts return a conflict without entering feedback", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const finding = { selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 27, severity: "error" };
-
-    const firstLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, firstLoad));
-    const recorded = await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(
-        artifactMutation(firstLoad, {
-          artifact_pass_sequence: 1,
-          complete: true,
-          viewport_width: 1440,
-          findings: [finding],
-        }),
-      ),
-    }).then((res) => res.json());
-    const prepared = await fetch(`${base}/api/${key}/layout-warnings/queue`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ids: [recorded.warnings[0].id] }),
-    }).then((res) => res.json());
-
-    const secondLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, secondLoad));
-    await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...artifactMutation(secondLoad, { artifact_pass_sequence: 1 }),
-        complete: true,
-        target_presence_complete: true,
-        viewport_width: 1440,
-        findings: [],
-      }),
-    });
-    const response = await fetch(`${base}/api/${key}/prompts`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ prompts: [{ ...prepared.prompt, uid: "", selector: "", tag: "layout-warnings" }] }),
-    });
-    const conflict = await response.json();
-
-    assert.equal(response.status, 409);
-    assert.equal(conflict.status, "conflict");
-    assert.equal(conflict.warnings[0].status, "resolved");
-    assert.equal(
-      (await fetch(`${base}/api/poll?file=${encodeURIComponent(artifact)}&timeoutMs=100`).then((res) => res.json()))
-        .status,
-      "waiting",
-    );
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("a newer complete matching-viewport pass resolves a warning and a different viewport cannot", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const finding = { selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 27, severity: "error" };
-    const record = (load, body) =>
-      fetch(`${base}/api/${key}/layout-diagnostics`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(artifactMutation(load, { target_presence_complete: true, ...body })),
-      }).then((res) => res.json());
-
-    const firstLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, firstLoad));
-    await record(firstLoad, { artifact_pass_sequence: 1, complete: true, viewport_width: 390, findings: [finding] });
-
-    // A desktop pass says nothing about the phone-only warning.
-    const secondLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, secondLoad));
-    const desktop = await record(secondLoad, {
-      artifact_pass_sequence: 1,
-      complete: true,
-      viewport_width: 1440,
-      findings: [],
-    });
-    assert.equal(desktop.active_count, 1);
-
-    // An incomplete phone pass preserves it as unverified.
-    const failed = await record(secondLoad, {
-      artifact_pass_sequence: 2,
-      complete: false,
-      viewport_width: 390,
-      findings: [],
-    });
-    assert.equal(failed.active_count, 1);
-    assert.equal(failed.warnings[0].status, "unverified");
-
-    // A complete phone pass on a newer load finally resolves it.
-    const thirdLoad = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, thirdLoad));
-    const resolved = await record(thirdLoad, {
-      artifact_pass_sequence: 1,
-      complete: true,
-      viewport_width: 390,
-      findings: [],
-    });
-    assert.equal(resolved.active_count, 0);
-    assert.equal(resolved.warnings[0].status, "resolved");
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("the chrome bootstraps the inbox so it survives a browser refresh", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><html><body></body></html>");
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const open = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const { key } = await open.json();
-    const load = await beginArtifactLoad(base, key);
-    await fetch(artifactLoadUrl(base, key, load));
-    await fetch(`${base}/api/${key}/layout-diagnostics`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...artifactMutation(load, { artifact_pass_sequence: 1 }),
-        complete: true,
-        target_presence_complete: true,
-        viewport_width: 1440,
-        findings: [{ selector: "p", kind: "clipped-text", axis: "vertical", overflowPx: 27, severity: "error" }],
-      }),
-    });
-
-    const html = await fetch(`${base}/session/${key}`).then((res) => res.text());
-    assert.match(html, /id="warningsButton"/);
-    assert.match(html, /initialLayoutWarnings/);
-    assert.match(html, /Text cut off by its container/);
+    assert.equal(currentFailure.status, 200);
+    assert.equal((await currentFailure.json()).status, "recorded");
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -2679,351 +2087,6 @@ test("/chrome.css serves the extracted chrome stylesheet", async () => {
     );
   } finally {
     await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("/design serves local Tailwind and DaisyUI artifact assets", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const daisy = await fetch(`${base}/design/daisyui.css`);
-    const tailwind = await fetch(`${base}/design/tailwindcss-browser.js`);
-    const themes = await fetch(`${base}/design/daisyui-themes.css`);
-
-    assert.equal(daisy.status, 200);
-    assert.match(daisy.headers.get("content-type") || "", /text\/css/);
-    assert.match(await daisy.text(), /\.btn/);
-    assert.equal(tailwind.status, 200);
-    assert.match(tailwind.headers.get("content-type") || "", /application\/javascript/);
-    assert.match(await tailwind.text(), /tailwind/i);
-    assert.equal(themes.status, 200);
-    assert.match(themes.headers.get("content-type") || "", /text\/css/);
-    assert.match(await themes.text(), /luxury/);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("design asset resolver only trusts exact packaged design asset paths", () => {
-  assert.equal(resolveDesignAssetPath("/design/daisyui.css/extra"), null);
-  assert.equal(resolveDesignAssetPath("/design/tailwindcss-browser.js/extra"), null);
-});
-
-test("GET /api/:key/export inlines local assets and leaves remote references intact", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(
-    artifact,
-    `<!doctype html><html><head><link rel="stylesheet" href="local.css">` +
-      `<link rel="stylesheet" href="https://cdn.example/app.css"></head>` +
-      `<body><img src="pic.png"><h1>Hi</h1><script src="/sdk.js?key=stale"></script></body></html>`,
-  );
-  await writeFile(path.join(dir, "local.css"), ".btn{color:green}");
-  await writeFile(path.join(dir, "pic.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const exportRes = await fetch(`${base}/api/${session.key}/export`);
-    assert.equal(exportRes.status, 200);
-    assert.match(exportRes.headers.get("content-disposition") || "", /attachment; filename="artifact\.export\.html"/);
-    const body = await exportRes.text();
-    // local stylesheet + image inlined
-    assert.match(body, /<style>\.btn\{color:green\}<\/style>/);
-    assert.match(body, /<img src="data:image\/png;base64,iVBORw==">/);
-    // injected SDK stripped
-    assert.doesNotMatch(body, /sdk\.js/);
-    // remote stylesheet left intact (not fetched/inlined)
-    assert.match(body, /<link rel="stylesheet" href="https:\/\/cdn\.example\/app\.css">/);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("GET /api/:key/export sends a safe download filename header", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "résumé draft.html");
-  await writeFile(artifact, "<!doctype html><html><body><h1>Hi</h1></body></html>");
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const exportRes = await fetch(`${base}/api/${session.key}/export`);
-
-    assert.equal(exportRes.status, 200);
-    assert.equal(
-      exportRes.headers.get("content-disposition"),
-      "attachment; filename=\"r_sum_ draft.export.html\"; filename*=UTF-8''r%C3%A9sum%C3%A9%20draft.export.html",
-    );
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("GET /api/:key/export reports unresolved local asset warning count", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, '<!doctype html><html><body><img src="missing.png"></body></html>');
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const exportRes = await fetch(`${base}/api/${session.key}/export`);
-    const body = await exportRes.text();
-
-    assert.equal(exportRes.status, 200);
-    assert.equal(exportRes.headers.get("x-lavish-export-warning-count"), "1");
-    assert.equal(exportRes.headers.get("x-lavish-export-notice-count"), "0");
-    assert.equal(exportRes.headers.get("x-lavish-export-warnings"), null);
-    assert.match(body, /<img src="missing\.png">/);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("GET /api/:key/export counts notices separately from unresolved assets", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(
-    artifact,
-    '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src \'self\'"></head><body><h1>Ship</h1></body></html>',
-  );
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const exportRes = await fetch(`${base}/api/${session.key}/export`);
-    const body = await exportRes.text();
-
-    assert.equal(exportRes.status, 200);
-    assert.equal(exportRes.headers.get("x-lavish-export-warning-count"), "0");
-    assert.equal(exportRes.headers.get("x-lavish-export-notice-count"), "1");
-    assert.match(body, /Content-Security-Policy/);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("GET /api/:key/export returns 404 for an unknown session", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const res = await fetch(`http://127.0.0.1:${server.port}/api/does-not-exist/export`);
-    assert.equal(res.status, 404);
-  } finally {
-    await server.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("POST /api/:key/share publishes the local-inlined artifact to ht-ml.app", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(
-    artifact,
-    '<!doctype html><html><head><link rel="stylesheet" href="local.css">' +
-      '<link rel="stylesheet" href="https://cdn.example/app.css"></head>' +
-      '<body><h1>Ship</h1><script src="/sdk.js?key=x"></script></body></html>',
-  );
-  await writeFile(path.join(dir, "local.css"), ".btn{color:red}");
-
-  const requests = [];
-  const htmlApp = await startFakeHtmlApp(requests);
-  const previousApiUrl = process.env.LAVISH_AXI_HTML_APP_API_URL;
-  process.env.LAVISH_AXI_HTML_APP_API_URL = `http://127.0.0.1:${htmlApp.port}`;
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const shareRes = await fetch(`${base}/api/${session.key}/share`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ password: "pw" }),
-    });
-    const body = await shareRes.json();
-
-    assert.equal(shareRes.status, 200);
-    assert.deepEqual(body, {
-      url: "https://abc123.ht-ml.app/",
-      site_id: "abc123",
-      update_key: "uk_secret",
-      status: "active",
-    });
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].method, "POST");
-    assert.equal(requests[0].url, "/v1/sites");
-    // local stylesheet inlined, SDK stripped, remote stylesheet left intact (never fetched)
-    assert.match(requests[0].body.html_content, /<style>\.btn\{color:red\}<\/style>/);
-    assert.doesNotMatch(requests[0].body.html_content, /sdk\.js/);
-    assert.match(requests[0].body.html_content, /<link rel="stylesheet" href="https:\/\/cdn\.example\/app\.css">/);
-    assert.equal(requests[0].body.password, "pw");
-  } finally {
-    await server.close();
-    await htmlApp.close();
-    restoreEnv("LAVISH_AXI_HTML_APP_API_URL", previousApiUrl);
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("POST /api/:key/share returns unresolved local asset warnings", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, '<!doctype html><html><body><img src="missing.png"><h1>Ship</h1></body></html>');
-
-  const requests = [];
-  const htmlApp = await startFakeHtmlApp(requests);
-  const previousApiUrl = process.env.LAVISH_AXI_HTML_APP_API_URL;
-  process.env.LAVISH_AXI_HTML_APP_API_URL = `http://127.0.0.1:${htmlApp.port}`;
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const shareRes = await fetch(`${base}/api/${session.key}/share`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({}),
-    });
-    const body = await shareRes.json();
-
-    assert.equal(shareRes.status, 200);
-    assert.equal(body.url, "https://abc123.ht-ml.app/");
-    assert.equal(body.warnings.length, 1);
-    assert.equal(body.unresolved_local_assets.length, 1);
-    assert.equal("notices" in body, false);
-    assert.equal(body.warnings[0].kind, "load-failed");
-    assert.equal(body.warnings[0].ref, "missing.png");
-    assert.match(body.warnings[0].reason || "", /ENOENT/);
-    assert.equal(requests.length, 1);
-    assert.match(requests[0].body.html_content, /<img src="missing\.png">/);
-  } finally {
-    await server.close();
-    await htmlApp.close();
-    restoreEnv("LAVISH_AXI_HTML_APP_API_URL", previousApiUrl);
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("POST /api/:key/share rejects cross-origin browser requests", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><title>x</title><h1>Private</h1>\n");
-
-  const requests = [];
-  const htmlApp = await startFakeHtmlApp(requests);
-  const previousApiUrl = process.env.LAVISH_AXI_HTML_APP_API_URL;
-  process.env.LAVISH_AXI_HTML_APP_API_URL = `http://127.0.0.1:${htmlApp.port}`;
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const shareRes = await fetch(`${base}/api/${session.key}/share`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: "https://attacker.example" },
-      body: JSON.stringify({}),
-    });
-    const body = await shareRes.json();
-
-    assert.equal(shareRes.status, 403);
-    assert.deepEqual(body, { error: "cross-origin share request rejected" });
-    assert.equal(requests.length, 0);
-  } finally {
-    await server.close();
-    await htmlApp.close();
-    restoreEnv("LAVISH_AXI_HTML_APP_API_URL", previousApiUrl);
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("POST /api/:key/share rejects requests without provenance headers", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
-  const artifact = path.join(dir, "artifact.html");
-  await writeFile(artifact, "<!doctype html><title>x</title><h1>Private</h1>\n");
-
-  const requests = [];
-  const htmlApp = await startFakeHtmlApp(requests);
-  const previousApiUrl = process.env.LAVISH_AXI_HTML_APP_API_URL;
-  process.env.LAVISH_AXI_HTML_APP_API_URL = `http://127.0.0.1:${htmlApp.port}`;
-
-  const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), version: "9.9.9-test" });
-  try {
-    const base = `http://127.0.0.1:${server.port}`;
-    const sessionRes = await fetch(`${base}/api/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ file: artifact }),
-    });
-    const session = await sessionRes.json();
-
-    const shareRes = await fetch(`${base}/api/${session.key}/share`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    const body = await shareRes.json();
-
-    assert.equal(shareRes.status, 403);
-    assert.deepEqual(body, { error: "cross-origin share request rejected" });
-    assert.equal(requests.length, 0);
-  } finally {
-    await server.close();
-    await htmlApp.close();
-    restoreEnv("LAVISH_AXI_HTML_APP_API_URL", previousApiUrl);
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -4034,30 +3097,6 @@ test("ended session shows an overlay card over the dimmed chrome", async () => {
   assert.match(js, /moreButton\.disabled = true/);
 });
 
-test("layout gate curtain reuses the ended overlay card styling", async () => {
-  const html = createChromeHtml({ key: "abc", file: "/tmp/artifact.html" });
-  const noGateHtml = createChromeHtml({ key: "abc", file: "/tmp/artifact.html" }, { layoutGateEnabled: false });
-  const js = await chromeClientSource();
-  const css = await chromeCssSource();
-
-  assert.match(html, /<body class="lavish layout-gate-active">/);
-  assert.match(
-    html,
-    /<iframe id="artifact" sandbox="allow-scripts allow-forms allow-popups allow-downloads" data-artifact-src="\/artifact\/abc\/index\.html"><\/iframe>/,
-  );
-  assert.doesNotMatch(html, /<iframe id="artifact"[^>]* src=/);
-  assert.match(html, /class="ended-overlay layout-gate-overlay" id="layoutGateOverlay"/);
-  assert.match(html, /<div class="ended-card"><div class="ended-title" id="layoutGateTitle">Checking layout/);
-  assert.match(html, /class="ended-copy" id="layoutGateCopy"/);
-  assert.match(html, /class="button ended-action" id="layoutGateAction" type="button">Show anyway/);
-  assert.match(css, /body\.layout-gate-active iframe#artifact\{[^}]*opacity:0/);
-  assert.match(css, /\.ended-action\{[^}]*margin-top:var\(--space-8\)/);
-  assert.match(js, /layoutGateAction\.onclick = \(\) => forceRevealLayoutGate\("manual"\)/);
-  assert.match(noGateHtml, /<body class="lavish">/);
-  assert.match(noGateHtml, /id="layoutGateOverlay" hidden/);
-  assert.match(noGateHtml, /"layoutGateEnabled":false/);
-});
-
 test("annotation card queues prompt on Enter and inserts newline on Shift+Enter", () => {
   const js = createSdkJs("abc");
 
@@ -4086,46 +3125,6 @@ test("chrome client chat input sends on Enter and inserts newline on Shift+Enter
   assert.match(js, /event\.preventDefault\(\)/);
   assert.match(js, /sendQueued\(\)/);
 });
-
-async function startFakeHtmlApp(requests, responseBody = null) {
-  const body = responseBody ?? {
-    site_id: "abc123",
-    url: "https://abc123.ht-ml.app/",
-    update_key: "uk_secret",
-    status: "active",
-  };
-  const server = createServer((req, res) => {
-    let raw = "";
-    req.setEncoding("utf8");
-    req.on("data", (chunk) => {
-      raw += chunk;
-    });
-    req.on("end", () => {
-      requests.push({
-        method: req.method,
-        url: req.url,
-        headers: req.headers,
-        body: raw ? JSON.parse(raw) : null,
-      });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const address = server.address();
-  return {
-    port: typeof address === "object" && address ? address.port : 0,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
-  };
-}
-
-function restoreEnv(name, value) {
-  if (value === undefined) {
-    delete process.env[name];
-  } else {
-    process.env[name] = value;
-  }
-}
 
 test("chrome falls back to a default favicon and title when none are provided", () => {
   const html = createChromeHtml({ key: "abc", file: "/tmp/artifact.html" });

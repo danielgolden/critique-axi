@@ -85,34 +85,24 @@ test("createSkillMarkdown mirrors the no-args home output", () => {
 
   assert.ok(md.includes(skillCommandText(home.description)), "includes the product description");
 
-  for (const item of home.visual_guidance) {
-    assert.ok(md.includes(item), `includes visual guidance: ${item.slice(0, 32)}...`);
-  }
-
-  for (const playbook of home.playbooks) {
-    assert.ok(md.includes(playbook.id), `includes playbook id: ${playbook.id}`);
-    assert.ok(md.includes(playbook.use_when), `includes playbook use_when: ${playbook.id}`);
-  }
-
   for (const item of home.help) {
     const skillItem = skillCommandText(item);
     assert.ok(md.includes(skillItem), `includes help: ${skillItem.slice(0, 32)}...`);
   }
 });
 
-test("createSkillMarkdown explains the open-time self-paint warning", () => {
+test("createSkillMarkdown opens before it polls", () => {
   const md = createSkillMarkdown();
-  const workflow = md.slice(md.indexOf("## Workflow"), md.indexOf("## Visual guidance"));
+  const workflow = md.slice(md.indexOf("## Workflow"), md.indexOf("## Commands & rules"));
 
   const openIndex = workflow.indexOf("to open or resume a review session");
   const pollIndex = workflow.indexOf("to long-poll");
   assert.ok(openIndex > 0 && openIndex < pollIndex, "opening comes before polling");
-  assert.match(workflow, /self_paint_warning/, "the workflow explains the open-time warning");
 });
 
 test("createSkillMarkdown requires an observable wake path for every poll", () => {
   const md = createSkillMarkdown();
-  const workflow = md.slice(md.indexOf("## Workflow"), md.indexOf("## Visual guidance"));
+  const workflow = md.slice(md.indexOf("## Workflow"), md.indexOf("## Commands & rules"));
 
   assert.match(workflow, /Keep .*poll in the foreground by default.*return the feedback directly to the agent/i);
   assert.match(workflow, /harness-native tracked background-job facility/i);
@@ -131,24 +121,6 @@ test("createSkillMarkdown requires an observable wake path for every poll", () =
   assert.match(workflow, /(?:do|must) not reopen (?:it|the session) uninvited/i);
   assert.match(workflow, /queued feedback is never lost/);
   assert.doesNotMatch(md, /Codex detected/);
-});
-
-test("createSkillMarkdown keeps layout detection passive", () => {
-  const md = createSkillMarkdown();
-
-  assert.match(md, /layout issues are filed passively/);
-  assert.match(md, /ordinary `layout-warnings` prompt only when the user selects and queues them/);
-  assert.doesNotMatch(md, /returned as `layout_warnings`/);
-  assert.doesNotMatch(md, /If poll returns `layout_warnings`/);
-});
-
-test("createSkillMarkdown requires opening every matching playbook", () => {
-  const md = createSkillMarkdown();
-  const playbooksSection = md.slice(md.indexOf("## Playbooks"), md.indexOf("## Commands & rules"));
-
-  assert.ok(playbooksSection.includes("combines several playbooks"), "explains artifacts span playbooks");
-  assert.ok(playbooksSection.includes("MUST open each matching playbook"), "requires opening matching playbooks");
-  assert.ok(playbooksSection.includes("do not hand-build boxes-and-arrows"), "names the diagram anti-pattern");
 });
 
 test("createSkillMarkdown does not leak live session state", () => {

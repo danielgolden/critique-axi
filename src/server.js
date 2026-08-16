@@ -1,53 +1,24 @@
-import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import chokidar from "chokidar";
 import express from "express";
 
 import {
-  classifySevereTextOverflow,
-  classifyMaterialRectEscape,
   createArtifactSdk,
   deriveAttachmentNoticeState,
   deriveLavishQueueKey,
-  findStableLayoutFindings,
-  isMaterialPageOverflow,
   isModeToggleHotkeyEvent,
   isNativeInteractiveControl,
-  isNearTotalOcclusion,
   isTrustedAttachmentResult,
   attachmentSizeError,
   classifyAttachmentBatch,
   partitionDroppedFiles,
   MODE_TOGGLE_HOTKEY_KEY,
 } from "./artifact-sdk.js";
-import {
-  activeLayoutWarningCount,
-  resolveDiagnosticViewportClasses,
-  serializeLayoutWarnings,
-} from "./layout-warnings.js";
-import * as mermaidNode from "./mermaid-node.js";
-import { extractMermaidSources, mermaidSourceHash } from "./mermaid-source.js";
-import {
-  isValidDiagramIndex,
-  isValidWhiteboardKey,
-  loadWhiteboard,
-  saveWhiteboard,
-  writeWhiteboardFeedbackFiles,
-} from "./whiteboard-store.js";
-import {
-  buildSelfContainedHtml,
-  exportFileName,
-  exportWarningSummaries,
-  splitExportWarnings,
-} from "./export-bundle.js";
-import { publishToHtmlApp } from "./html-app.js";
 import { injectLavishSdk } from "./html-transform.js";
 import { bindHost, extraAllowedHosts, hostForUrl, IPV6_LOOPBACK_HOST, linkHost, LOOPBACK_HOST } from "./paths.js";
 import { canonicalFile, SessionStore, sessionKey } from "./session-store.js";
@@ -63,53 +34,14 @@ import {
 
 const chromeClientUrl = new URL("./chrome-client.js", import.meta.url);
 const chromeCssUrl = new URL("./chrome.css", import.meta.url);
-const designAssetUrls = {
-  "daisyui.css": {
-    packaged: new URL("./design/daisyui.css", import.meta.url),
-    source: new URL("../node_modules/daisyui/daisyui.css", import.meta.url),
-    type: "text/css",
-  },
-  "daisyui-themes.css": {
-    packaged: new URL("./design/daisyui-themes.css", import.meta.url),
-    source: new URL("../node_modules/daisyui/themes.css", import.meta.url),
-    type: "text/css",
-  },
-  "tailwindcss-browser.js": {
-    packaged: new URL("./design/tailwindcss-browser.js", import.meta.url),
-    source: new URL("../node_modules/@tailwindcss/browser/dist/index.global.js", import.meta.url),
-    type: "application/javascript",
-  },
-};
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60_000;
-const WHITEBOARD_CHANNEL_TOKEN_TTL_MS = 5 * 60_000;
 // Sweep orphaned/expired attachments periodically, not just at startup: a
 // detached server can run for days, and an upload whose /prompts follow-up never
 // arrived would otherwise linger until the next restart.
 const ATTACHMENT_SWEEP_INTERVAL_MS = 60 * 60_000;
 
-// Live-reload coalescing. A normal save is one reload after a short debounce. While a queued
-// layout-warning batch is outstanding, the agent is applying several related edits, so widen the
-// window: the user asked for one group of fixes and should get one artifact refresh for it.
 export const RELOAD_DEBOUNCE_MS = 100;
-export const BATCH_RELOAD_DEBOUNCE_MS = 900;
-
-// The whiteboard frame bundle (Excalidraw + Mermaid converter + React) is
-// produced by `scripts/build.js` into dist/whiteboard. Packaged runs find it
-// next to the served bundle; source runs (node bin/lavish-axi.js) fall back to
-// the repo's dist output, so `pnpm run build` must have run at least once.
-export function defaultWhiteboardAssetsDir() {
-  const packaged = fileURLToPath(new URL("./whiteboard", import.meta.url));
-  if (existsSync(packaged)) return packaged;
-  return fileURLToPath(new URL("../dist/whiteboard", import.meta.url));
-}
-
-// Whiteboard scene saves carry full Excalidraw scenes (and, at queue time, a
-// PNG preview data URL), which outgrow the default 2 MB JSON cap. Only the
-// whiteboard write routes get the larger limit.
-export function isWhiteboardWriteApiPath(pathname) {
-  return /^\/api\/[0-9a-f]{16}\/whiteboard\/\d{1,3}(\/feedback-files)?$/.test(String(pathname || ""));
-}
 
 // The attachment upload carries raw image bytes, not JSON, so it bypasses both
 // JSON body parsers and is read straight from the request stream by the route.
@@ -171,40 +103,6 @@ export function readAttachmentUploadBody(req, maxBytes) {
   });
 }
 
-// The signed payload carries the session key, so a token is a capability for
-// exactly one session. Without that binding any token - including one minted by
-// a request that named no session - authenticated an arbitrary session's
-// whiteboard channel. The wire format stays `${issuedAt}.${nonce}.${signature}`;
-// the key is signed over, never transmitted in the token.
-function whiteboardChannelPayload(issuedAt, nonce, sessionKey) {
-  return `${issuedAt}.${nonce}.${sessionKey}`;
-}
-
-export function createWhiteboardChannelToken(secret, sessionKey, now = Date.now()) {
-  const nonce = crypto.randomBytes(24).toString("base64url");
-  const signature = crypto
-    .createHmac("sha256", secret)
-    .update(whiteboardChannelPayload(now, nonce, String(sessionKey || "")))
-    .digest("base64url");
-  return `${now}.${nonce}.${signature}`;
-}
-
-export function isValidWhiteboardChannelToken(token, secret, sessionKey, now = Date.now()) {
-  if (!isValidWhiteboardKey(sessionKey)) return false;
-  const [issuedAtText, nonce, signature, extra] = String(token || "").split(".");
-  if (extra !== undefined || !/^\d{13}$/.test(issuedAtText) || !/^[A-Za-z0-9_-]{32}$/.test(nonce)) return false;
-  const issuedAt = Number(issuedAtText);
-  if (!Number.isSafeInteger(issuedAt) || issuedAt > now || now - issuedAt > WHITEBOARD_CHANNEL_TOKEN_TTL_MS)
-    return false;
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(whiteboardChannelPayload(issuedAtText, nonce, String(sessionKey)))
-    .digest("base64url");
-  const actualBuffer = Buffer.from(signature || "", "utf8");
-  const expectedBuffer = Buffer.from(expected, "utf8");
-  return actualBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(actualBuffer, expectedBuffer);
-}
-
 // A detached server should not live forever. When no browser chrome (SSE) and no agent poll
 // are connected for this long, the server shuts itself down so it stops dangling. The next
 // `lavish-axi <file>` invocation re-spawns a fresh server and adopts resumable sessions from
@@ -230,7 +128,6 @@ export async function serve({
   host = bindHost(),
   linkHost: linkHostName = linkHost(),
   allowedHosts = extraAllowedHosts(),
-  whiteboardAssetsDir = defaultWhiteboardAssetsDir(),
 }) {
   const app = express();
   const store = new SessionStore(stateFile);
@@ -239,20 +136,13 @@ export async function serve({
   const activePolls = new Map();
   const deliveredFeedback = new Set();
   const sseClients = new Set();
-  const whiteboardChannelSecret = crypto.randomBytes(32);
-  // Sessions with at least one warning the user queued that has not been re-checked yet.
-  const outstandingRepairBatches = new Set();
-  const diagnosticViewportClasses = resolveDiagnosticViewportClasses();
   const verbose = debug || process.env.LAVISH_AXI_DEBUG === "1";
   const writeLog = typeof log === "function" ? log : (line) => process.stderr.write(`${line}\n`);
   const logEvent = verbose ? (line) => writeLog(`[lavish] ${line}`) : null;
   let publicPort = port;
 
-  // Whiteboard sidecar files live next to state.json, keyed by session + diagram.
-  const whiteboardStateRoot = path.dirname(stateFile);
-
-  // DNS-rebinding guard. isSameOriginRequest (used on /share and the whiteboard
-  // write routes) stops classic cross-origin CSRF but NOT DNS rebinding: a page
+  // DNS-rebinding guard. isSameOriginRequest (used on state-changing routes)
+  // stops classic cross-origin CSRF but NOT DNS rebinding: a page
   // that rebinds its own domain to this loopback port sends that domain in both
   // Origin and Host, so the two still match. The robust defense is a Host-header
   // allowlist - a rebound browser carries the attacker's domain in Host, which is
@@ -286,7 +176,7 @@ export async function serve({
   }
 
   const attachmentConfig = resolveAttachmentConfig();
-  // Attachment bytes are content-addressed on disk alongside the whiteboard sidecars.
+  // Attachment bytes are content-addressed on disk under the state directory.
   const attachmentStateRoot = path.dirname(stateFile);
   // The store owns the ONE shared lock covering BOTH state consistency AND the
   // attachment lifecycle. It serializes every state.json read-modify-write
@@ -297,14 +187,12 @@ export async function serve({
   // interleave with a concurrent poll.
 
   const defaultJsonParser = express.json({ limit: "2mb" });
-  const whiteboardJsonParser = express.json({ limit: "20mb" });
   app.use((req, res, next) => {
     // The attachment upload reads the raw request stream itself (see the route),
     // so no body parser runs for it - express.raw's limit aborts on Content-Length
     // WITHOUT draining the body, which leaves the browser's in-flight upload to be
     // reset mid-stream instead of receiving the 413.
     if (req.method === "POST" && isAttachmentUploadApiPath(req.path)) return next();
-    if (isWhiteboardWriteApiPath(req.path)) return whiteboardJsonParser(req, res, next);
     return defaultJsonParser(req, res, next);
   });
 
@@ -340,15 +228,13 @@ export async function serve({
         return;
       }
       const sessionUrl = `http://${hostForUrl(linkHostName)}:${publicPort}/session/${key}`;
-      const url = shouldDisableLayoutGateOpen(req.body || {}) ? appendNoGateParam(sessionUrl) : sessionUrl;
       const session = await store.upsertSession(file, sessionUrl);
       if (existing?.status === "ended") {
         clearFeedbackDelivery(key, activePolls, deliveredFeedback, events);
       }
       logEvent?.(`session opened key=${key} file=${file}`);
-      await syncOutstandingRepairs(key);
-      await watchSession(session, watchers, events, logEvent, reloadDebounceMs);
-      res.json({ key, file, url, status: "opened" });
+      await watchSession(session, watchers, events, logEvent);
+      res.json({ key, file, url: sessionUrl, status: "opened" });
     } catch (error) {
       next(error);
     }
@@ -439,9 +325,6 @@ export async function serve({
         return;
       }
       const shouldEndSession = Boolean(req.body?.endSession || req.body?.end_session);
-      const hasLayoutWarningPrompt = Array.isArray(req.body?.prompts)
-        ? req.body.prompts.some((prompt) => prompt?.tag === "layout-warnings")
-        : false;
       const result = await store.queuePrompts(req.params.key, req.body || {}, {
         resolveAttachment: (sessionKeyValue, id) => resolveAttachment(attachmentStateRoot, sessionKeyValue, id),
         maxPerPrompt: attachmentConfig.maxPerPrompt,
@@ -464,94 +347,10 @@ export async function serve({
         return;
       }
       const session = result;
-      if (session.conflict) {
-        res.status(409).json({
-          status: "conflict",
-          error: "a layout warning changed before it was sent; review the warning again",
-          warning_ids: session.warning_ids,
-          warnings: session.warnings,
-        });
-        return;
-      }
       if (shouldEndSession) clearFeedbackDelivery(req.params.key, activePolls, deliveredFeedback, events);
-      if (hasLayoutWarningPrompt) {
-        await syncOutstandingRepairs(req.params.key);
-        events.emit("layout-warnings", req.params.key, serializeLayoutWarnings(session.layout_warnings));
-      }
       events.emit(shouldEndSession ? "ended" : "feedback", req.params.key);
       res.json({ status: "queued", pending_prompts: session.pending_prompts });
       if (shouldEndSession) await shutdownIfNoLiveSessions();
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Passive detection. A diagnostic pass updates the warning inbox and notifies open browser
-  // chromes - it never emits "feedback", so it can never make `lavish-axi poll` return and can
-  // never wake an agent. Only the user's explicit "Queue selected fixes" does that, through the
-  // ordinary prompt queue.
-  app.post("/api/:key/layout-diagnostics", async (req, res, next) => {
-    try {
-      const result = await store.recordLayoutDiagnostics(req.params.key, req.body || {}, {
-        viewportClasses: diagnosticViewportClasses,
-      });
-      if (!result) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      const activeCount = activeLayoutWarningCount(result.session.layout_warnings);
-      if (!result.stale) {
-        await syncOutstandingRepairs(req.params.key);
-        if (result.changed) events.emit("layout-warnings", req.params.key, result.warnings);
-      }
-      res.json({ status: result.stale ? "stale" : "recorded", active_count: activeCount, warnings: result.warnings });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/api/:key/layout-warnings", async (req, res, next) => {
-    try {
-      const result = await store.listLayoutWarnings(req.params.key);
-      if (!result) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      res.json({ warnings: result.warnings, revision: result.revision });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Prepare the user's selected warnings. The prompt commits the repair request through
-  // /api/:key/prompts with the rest of the ordinary feedback queue.
-  app.post("/api/:key/layout-warnings/queue", async (req, res, next) => {
-    try {
-      const result = await store.prepareLayoutWarningFixes(req.params.key, req.body?.ids);
-      if (!result) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      res.json({
-        status: result.queued.length > 0 ? "prepared" : "unchanged",
-        queued_count: result.queued.length,
-        prompt: result.prompt,
-        warnings: result.warnings,
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/api/:key/layout-warnings/dismiss", async (req, res, next) => {
-    try {
-      const result = await store.dismissLayoutWarning(req.params.key, req.body?.id);
-      if (!result) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      if (result.changed) events.emit("layout-warnings", req.params.key, result.warnings);
-      res.json({ status: result.changed ? "dismissed" : "unchanged", warnings: result.warnings });
     } catch (error) {
       next(error);
     }
@@ -609,78 +408,6 @@ export async function serve({
     }
   });
 
-  // Static export: inline the artifact's local assets into one portable HTML file the user can
-  // open from disk or host anywhere, with no dependency on this server. Remote CDN/font URLs are
-  // left as references for the browser to load, so the export needs network to render those.
-  app.get("/api/:key/export", async (req, res, next) => {
-    try {
-      const session = await store.findByKey(req.params.key);
-      if (!session) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      const source = await readFile(session.file, "utf8");
-      const root = path.dirname(session.file);
-      const { html, warnings } = await buildSelfContainedHtml(source, {
-        baseDir: root,
-        confineDir: root,
-        resolveAbsolute: resolveDesignAssetPath,
-      });
-      const { unresolved, notices } = splitExportWarnings(warnings);
-      res.setHeader("content-disposition", exportContentDisposition(session.file));
-      res.setHeader("x-lavish-export-warning-count", String(unresolved.length));
-      res.setHeader("x-lavish-export-notice-count", String(notices.length));
-      res.type("html").send(html);
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Hosted share: build the local-inlined artifact and publish it to ht-ml.app, a third-party
-  // hosting service not part of Lavish, returning the share URL. Publishing sends the artifact
-  // to ht-ml.app's servers. Remote CDN/font references are left intact for the viewer's browser
-  // to load.
-  // Publishing creates a public third-party page unless a password is supplied, so this is gated
-  // behind a same-origin check - a cross-origin page must not be able to drive a publish via the
-  // loopback server.
-  app.post("/api/:key/share", async (req, res, next) => {
-    try {
-      if (!isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {
-        res.status(403).json({ error: "cross-origin share request rejected" });
-        return;
-      }
-      const session = await store.findByKey(req.params.key);
-      if (!session) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      const body = req.body || {};
-      const source = await readFile(session.file, "utf8");
-      const root = path.dirname(session.file);
-      const { html, warnings } = await buildSelfContainedHtml(source, {
-        baseDir: root,
-        confineDir: root,
-        resolveAbsolute: resolveDesignAssetPath,
-      });
-      let site;
-      try {
-        site = await publishToHtmlApp(html, { password: optionalBodyString(body.password) });
-      } catch (error) {
-        res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
-        return;
-      }
-      const { unresolved, notices } = splitExportWarnings(warnings);
-      res.json({
-        ...site,
-        ...(warnings.length ? { warnings: exportWarningSummaries(warnings) } : {}),
-        ...(unresolved.length ? { unresolved_local_assets: exportWarningSummaries(unresolved) } : {}),
-        ...(notices.length ? { notices: exportWarningSummaries(notices) } : {}),
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   app.post("/api/end", async (req, res, next) => {
     try {
       const file = await canonicalFile(req.body.file);
@@ -703,21 +430,18 @@ export async function serve({
         return;
       }
       const session = chromeLoad.session;
-      await watchSession(session, watchers, events, logEvent, reloadDebounceMs);
+      await watchSession(session, watchers, events, logEvent);
       const artifactHtml = await readFile(session.file, "utf8").catch(() => "");
       const { faviconTag, title } = extractArtifactHead(artifactHtml);
-      // Nothing legitimately frames the review chrome - it is the top-level
-      // page, and shares/exports ship standalone HTML rather than embedding it.
+      // Nothing legitimately frames the review chrome - it is the top-level page.
       // Refusing to be framed denies an attacker page both a window handle to
       // this chrome and a clickjacking surface over Send. Scoped to this route:
-      // /artifact/* is framed by this page and /whiteboard-frame is framed by
-      // that artifact document, whose sandbox gives it an opaque origin no
-      // frame-ancestors expression can name.
+      // /artifact/* is framed by this page, whose sandbox gives it an opaque
+      // origin no frame-ancestors expression can name.
       res.setHeader("x-frame-options", "DENY");
       res.setHeader("content-security-policy", "frame-ancestors 'none'");
       res.type("html").send(
         createChromeHtml(session, {
-          layoutGateEnabled: shouldEnableLayoutGate(req.query || {}),
           faviconTag,
           title: title ? `${title} · Lavish` : "Lavish Editor",
           artifactRevision: chromeLoad.artifact_revision,
@@ -861,13 +585,6 @@ export async function serve({
           res.write(`event: agent-presence\ndata: ${JSON.stringify({ state })}\n\n`);
         }
       };
-      // Warning-inbox state lives on the server, so every attached chrome - including one that
-      // just reconnected after a browser refresh - converges on the same list.
-      const sendLayoutWarnings = (key, warnings) => {
-        if (key === req.params.key) {
-          res.write(`event: layout-warnings\ndata: ${JSON.stringify({ warnings })}\n\n`);
-        }
-      };
       res.write(`event: chat-sync\ndata: ${JSON.stringify({ chat: session?.chat || [] })}\n\n`);
       res.write(
         `event: agent-presence\ndata: ${JSON.stringify({ state: computePresence(req.params.key, activePolls, deliveredFeedback) })}\n\n`,
@@ -875,13 +592,11 @@ export async function serve({
       events.on("reload", sendReload);
       events.on("agent-reply", sendAgentReply);
       events.on("agent-presence", sendPresence);
-      events.on("layout-warnings", sendLayoutWarnings);
       req.on("close", () => {
         sseClients.delete(res);
         events.off("reload", sendReload);
         events.off("agent-reply", sendAgentReply);
         events.off("agent-presence", sendPresence);
-        events.off("layout-warnings", sendLayoutWarnings);
         refreshIdleTimer();
       });
     } catch (error) {
@@ -900,19 +615,6 @@ export async function serve({
   app.get("/chrome.css", async (req, res, next) => {
     try {
       res.type("text/css").send(await readFile(chromeCssUrl, "utf8"));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/design/:asset", async (req, res, next) => {
-    try {
-      const asset = designAssetUrls[req.params.asset];
-      if (!asset) {
-        res.status(404).send("Not found");
-        return;
-      }
-      res.type(asset.type).send(await readDesignAsset(asset));
     } catch (error) {
       next(error);
     }
@@ -944,174 +646,11 @@ export async function serve({
     }
   });
 
-  // The whiteboard frame page. Hosted by the chrome in a dedicated sandboxed
-  // iframe (allow-scripts allow-popups, no allow-same-origin) so untrusted
-  // Mermaid text renders - and the Excalidraw editor runs - inside an opaque
-  // origin, matching the artifact iframe's trust posture. The chrome passes
-  // the diagram source and saved scene over postMessage after the frame
-  // reports ready.
-  app.get("/whiteboard-frame", (req, res) => {
-    res.setHeader("cache-control", "no-store");
-    // The frame's channel token is minted for one session, so the caller must
-    // name it. Both call sites (the chrome overlay and the artifact SDK's
-    // inline embed) know their own key; a request without one could only
-    // produce a token that authenticates nothing, so reject it outright.
-    const sessionKey = String(req.query.key || "");
-    if (!isValidWhiteboardKey(sessionKey)) {
-      res.status(400).type("text/plain").send("Missing session key");
-      return;
-    }
-    res.type("html").send(createWhiteboardFrameHtml(createWhiteboardChannelToken(whiteboardChannelSecret, sessionKey)));
-  });
-
-  // Whiteboard bundle, stylesheet, and vendored Excalidraw fonts. The frame
-  // runs in an opaque origin, and font fetches from an opaque origin are
-  // CORS-gated, so this static, public-content route must answer with
-  // Access-Control-Allow-Origin: * or every canvas font falls back.
-  app.get(/^\/whiteboard-assets\/(.+)$/, async (req, res, next) => {
-    try {
-      const file = await resolveArtifactAsset(whiteboardAssetsDir, req.params[0]);
-      if (!file) {
-        res.status(403).send("Forbidden");
-        return;
-      }
-      if (!existsSync(file)) {
-        res
-          .status(404)
-          .send(existsSync(whiteboardAssetsDir) ? "Not found" : "Whiteboard bundle missing - run `pnpm run build`");
-        return;
-      }
-      res.setHeader("access-control-allow-origin", "*");
-      // Revalidate on every use (304 via Last-Modified/ETag): the bundle URL
-      // is unversioned, and a memory-cached stale bundle after an upgrade or
-      // local rebuild is far worse than cheap loopback revalidations.
-      res.setHeader("cache-control", "no-cache");
-      // Traversal is already rejected by resolveArtifactAsset; "allow" keeps
-      // dot components in the assets dir's own absolute path (e.g. a checkout
-      // under a dot-directory) from 403ing every asset.
-      res.sendFile(file, { dotfiles: "allow" });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Mermaid sources for a session's artifact, extracted from the HTML on disk
-  // in document order so `index` matches the browser's `.mermaid` element
-  // order. The hash feeds whiteboard staleness detection.
-  app.get("/api/:key/mermaid-sources", async (req, res, next) => {
-    try {
-      const session = await store.findByKey(req.params.key);
-      if (!session) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      const html = await readFile(session.file, "utf8").catch(() => "");
-      const sources = extractMermaidSources(html).map(({ index, source }) => ({
-        index,
-        source,
-        hash: mermaidSourceHash(source),
-      }));
-      res.json({ sources });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/api/:key/whiteboard/:index", async (req, res, next) => {
-    try {
-      const session = await store.findByKey(req.params.key);
-      if (!session || !isValidDiagramIndex(req.params.index)) {
-        res.status(404).json({ error: "whiteboard not found" });
-        return;
-      }
-      const whiteboard = await loadWhiteboard(whiteboardStateRoot, req.params.key, Number(req.params.index));
-      res.json({ whiteboard });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/api/:key/whiteboard-channel", async (req, res, next) => {
-    try {
-      if (!isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {
-        res.status(403).json({ error: "cross-origin whiteboard channel request rejected" });
-        return;
-      }
-      const session = await store.findByKey(req.params.key);
-      if (!session) {
-        res.status(404).json({ error: "session not found" });
-        return;
-      }
-      if (!isValidWhiteboardChannelToken(req.body?.token, whiteboardChannelSecret, req.params.key)) {
-        res.status(403).json({ error: "invalid whiteboard channel" });
-        return;
-      }
-      res.json({ status: "authenticated" });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Writing to the local state directory is a state-changing action, so both
-  // whiteboard write routes are same-origin guarded like /share - a hostile
-  // cross-origin page must not be able to fill the state dir through the
-  // loopback server.
-  app.put("/api/:key/whiteboard/:index", async (req, res, next) => {
-    try {
-      if (!isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {
-        res.status(403).json({ error: "cross-origin whiteboard write rejected" });
-        return;
-      }
-      const session = await store.findByKey(req.params.key);
-      if (!session || !isValidWhiteboardKey(req.params.key) || !isValidDiagramIndex(req.params.index)) {
-        res.status(404).json({ error: "whiteboard not found" });
-        return;
-      }
-      const body = req.body || {};
-      await saveWhiteboard(whiteboardStateRoot, req.params.key, Number(req.params.index), {
-        sourceHash: String(body.source_hash || body.sourceHash || ""),
-        textMetricsVersion: Number(body.text_metrics_version || body.textMetricsVersion) || 0,
-        scene: body.scene ?? null,
-        baseline: body.baseline ?? null,
-      });
-      res.json({ status: "saved" });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Publish the agent-facing feedback files (.excalidraw scene + PNG preview)
-  // for a diagram, returning their absolute paths for the queued prompt's
-  // target. Files stay on this machine; the prompt carries only the paths.
-  app.post("/api/:key/whiteboard/:index/feedback-files", async (req, res, next) => {
-    try {
-      if (!isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {
-        res.status(403).json({ error: "cross-origin whiteboard write rejected" });
-        return;
-      }
-      const session = await store.findByKey(req.params.key);
-      if (!session || !isValidWhiteboardKey(req.params.key) || !isValidDiagramIndex(req.params.index)) {
-        res.status(404).json({ error: "whiteboard not found" });
-        return;
-      }
-      const body = req.body || {};
-      const { scenePath, previewPath } = await writeWhiteboardFeedbackFiles(
-        whiteboardStateRoot,
-        req.params.key,
-        Number(req.params.index),
-        { scene: body.scene ?? null, pngDataUrl: String(body.pngDataUrl || body.png_data_url || "") },
-      );
-      res.json({ scene_path: scenePath, preview_path: previewPath });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   // Annotation image attachments. Upload writes raw bytes to the state dir and
   // returns server-vetted metadata (content-hash id + absolute path); the prompt
   // later references the id and the server re-resolves it (see queuePrompts).
-  // Upload and delete write/remove local files, so they are same-origin guarded
-  // like the whiteboard writes - a hostile cross-origin page must not drive them.
+  // Upload and delete write/remove local files, so they are same-origin guarded -
+  // a hostile cross-origin page must not drive them.
   app.post("/api/:key/attachments", async (req, res, next) => {
     try {
       if (!isSameOriginRequest(req)) {
@@ -1287,23 +826,6 @@ export async function serve({
   }
 
   // A queued repair batch is outstanding until a diagnostic pass re-checks it. While it is, the
-  // agent's related saves coalesce into one artifact refresh for that group.
-  async function syncOutstandingRepairs(key) {
-    try {
-      if (await store.hasOutstandingLayoutRepairs(key)) {
-        outstandingRepairBatches.add(key);
-      } else {
-        outstandingRepairBatches.delete(key);
-      }
-    } catch {
-      // Best effort - the normal debounce still applies.
-    }
-  }
-
-  function reloadDebounceMs(key) {
-    return outstandingRepairBatches.has(key) ? BATCH_RELOAD_DEBOUNCE_MS : RELOAD_DEBOUNCE_MS;
-  }
-
   // Reference-aware attachment cleanup: reap files that are both past their TTL
   // and unreferenced, plus the optional disk-cap backstop. Runs once at startup
   // and then on a fixed interval; skipped entirely when neither a TTL nor a disk
@@ -1351,50 +873,6 @@ export async function serve({
     },
     done,
   };
-}
-
-async function readDesignAsset(asset) {
-  try {
-    return await readFile(asset.packaged, "utf8");
-  } catch (error) {
-    if (error && error.code !== "ENOENT") throw error;
-    return readFile(asset.source, "utf8");
-  }
-}
-
-// Map a legacy root-absolute `/design/<asset>` reference to the packaged design file on disk
-// (falling back to the node_modules source for source runs) so an export can inline it instead
-// of pointing back at this server's `/design` route.
-export function resolveDesignAssetPath(refPath) {
-  const match = /^\/design\/([^/?#]+)(?:[?#].*)?$/.exec(refPath);
-  if (!match) return null;
-  const asset = designAssetUrls[match[1]];
-  if (!asset) return null;
-  const packaged = fileURLToPath(asset.packaged);
-  if (existsSync(packaged)) return packaged;
-  const source = fileURLToPath(asset.source);
-  return existsSync(source) ? source : null;
-}
-
-export function exportContentDisposition(file) {
-  const filename = exportFileName(file);
-  return `attachment; filename="${sanitizeDispositionFilename(filename)}"; filename*=UTF-8''${encodeRfc5987Value(filename)}`;
-}
-
-function sanitizeDispositionFilename(filename) {
-  const fallback = Array.from(String(filename || ""), (char) => {
-    const codePoint = char.codePointAt(0) || 0;
-    if (codePoint < 0x20 || codePoint > 0x7e || char === '"' || char === "\\") return "_";
-    return char;
-  }).join("");
-  return fallback || "artifact.export.html";
-}
-
-function encodeRfc5987Value(value) {
-  return encodeURIComponent(String(value)).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 }
 
 // Wildcard bind addresses ("all interfaces") are not connectable hostnames, so
@@ -1533,11 +1011,6 @@ function normalizeOrigin(value) {
   } catch {
     return "";
   }
-}
-
-function optionalBodyString(value) {
-  const trimmed = String(value ?? "").trim();
-  return trimmed || undefined;
 }
 
 // Confines an asset request lexically first, then - like export-bundle.js's guardedRead -
@@ -1735,45 +1208,6 @@ export function displayPathParts(file, home = homedir()) {
   return { head: display.slice(0, tailStart), tail: display.slice(tailStart) };
 }
 
-export function shouldEnableLayoutGate(query = {}) {
-  const noGate = query["no-gate"] ?? query.noGate ?? query.no_gate;
-  if (isTruthyFlag(noGate)) return false;
-
-  const gate = query.gate ?? query.layoutGate ?? query.layout_gate;
-  if (isFalseyFlag(gate)) return false;
-
-  return true;
-}
-
-function shouldDisableLayoutGateOpen(body = {}) {
-  const noGate = body["no-gate"] ?? body.noGate ?? body.no_gate;
-  if (isTruthyFlag(noGate)) return true;
-
-  const gate = body.gate ?? body.layoutGate ?? body.layout_gate;
-  return isFalseyFlag(gate);
-}
-
-function appendNoGateParam(url) {
-  const parsed = new URL(url);
-  parsed.searchParams.set("no-gate", "1");
-  return parsed.toString();
-}
-
-function isTruthyFlag(value) {
-  const normalized = normalizeFlagValue(value);
-  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
-}
-
-function isFalseyFlag(value) {
-  const normalized = normalizeFlagValue(value);
-  return normalized === "0" || normalized === "false" || normalized === "no" || normalized === "off";
-}
-
-function normalizeFlagValue(value) {
-  if (Array.isArray(value)) return normalizeFlagValue(value[0]);
-  return value === undefined || value === null ? "" : String(value).trim().toLowerCase();
-}
-
 const LAVISH_DEFAULT_FAVICON =
   "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>\u{1F48E}</text></svg>\">";
 
@@ -1821,7 +1255,6 @@ export function extractArtifactHead(html) {
 export function createChromeHtml(
   session,
   {
-    layoutGateEnabled = true,
     faviconTag = LAVISH_DEFAULT_FAVICON,
     title = "Lavish Editor",
     artifactRevision = 0,
@@ -1835,20 +1268,15 @@ export function createChromeHtml(
     key: session.key,
     file: session.file,
     initialChat: session.chat || [],
-    // Bootstrapping the inbox from the server is what makes it survive a browser refresh or a
-    // reconnect: the chrome never owns warning state, it only renders it.
-    initialLayoutWarnings: serializeLayoutWarnings(session.layout_warnings),
     initialArtifactRevision: artifactRevision,
     initialArtifactLoadToken: artifactLoadToken,
     initialArtifactLoadSequence: artifactLoadSequence,
     chromeLoadToken,
-    layoutGateEnabled,
     modeToggleHotkeyKey: MODE_TOGGLE_HOTKEY_KEY,
     attachmentMaxBytes,
   });
   const { head: pathHead, tail: pathTail } = displayPathParts(session.file);
-  const bodyClass = layoutGateEnabled ? "lavish layout-gate-active" : "lavish";
-  const layoutGateHidden = layoutGateEnabled ? "" : " hidden";
+  const bodyClass = "lavish";
   const modeHotkeyUpper = MODE_TOGGLE_HOTKEY_KEY.toUpperCase();
   const modeToggleHint = `Toggle annotate/explore mode (⌘${modeHotkeyUpper} / Ctrl+${modeHotkeyUpper})`;
   return `<!doctype html>
@@ -1861,30 +1289,11 @@ ${faviconTag}
 <link rel="stylesheet" href="/chrome.css">
 </head>
 <body class="${bodyClass}">
-<div class="bar"><div class="brand"><span class="brand-mark">Lavish</span><span class="brand-support">Editor</span></div><div class="spacer" aria-hidden="true"></div><div class="warnings-wrap" id="warningsWrap" hidden><button class="warnings-button" id="warningsButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="warningsDrawer">${chromeIcons.warning}<span class="warnings-count" id="warningsCount">0</span></button><div class="menu warnings-drawer" id="warningsDrawer" role="dialog" aria-labelledby="warningsTitle" aria-describedby="warningsSummary" hidden><div class="warnings-head"><h2 class="warnings-title" id="warningsTitle">Layout issues</h2><p class="warnings-summary" id="warningsSummary"></p></div><div class="warnings-toolbar"><label class="warnings-selectall"><input type="checkbox" id="warningsSelectAll"><span>Select all</span></label><span class="warnings-selected" id="warningsSelected" role="status" aria-live="polite"></span></div><div class="warnings-list" id="warningsList"></div><div class="warnings-foot"><p class="warnings-note">Queueing sends a repair request with your next feedback. An issue is marked resolved only after a newer artifact load and a complete check at the same viewport no longer finds it.</p><button class="button" id="warningsQueueButton" type="button" disabled>Queue selected fixes</button></div></div></div><button class="annotate-switch" id="annotation" type="button" aria-pressed="true" title="${escapeHtml(modeToggleHint)}"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span><span>Annotate</span></button><div class="more-wrap" id="moreWrap"><button class="more-button" id="moreButton" type="button" title="More" aria-haspopup="menu" aria-expanded="false">${chromeIcons.more}</button><div class="menu more-menu" id="moreMenu" hidden><div class="menu-head"><div class="menu-label">Editing</div><button class="menu-file" id="copyPath" type="button" title="Copy path · ${escapeHtml(session.file)}">${chromeIcons.file}<span class="menu-file-text"><span class="path-head">${escapeHtml(pathHead)}</span><span class="path-tail">${escapeHtml(pathTail)}</span></span><span class="copy-hint" id="copyHint"><span class="icon-copy">${chromeIcons.copy}</span><span class="icon-check">${chromeIcons.check}</span><span id="copyHintText">Copy</span></span></button></div><div class="menu-rule"></div><button class="menu-item" id="reloadArtifact" type="button">${chromeIcons.refresh}<span>Reload artifact</span></button><button class="menu-item" id="copySnapshot" type="button">${chromeIcons.camera}<span>Copy DOM snapshot</span></button><button class="menu-item" id="exportArtifact" type="button">${chromeIcons.download}<span>Export standalone HTML</span></button><button class="menu-item" id="shareArtifact" type="button">${chromeIcons.globe}<span>Publish link</span></button><div class="menu-rule"></div><button class="menu-item danger" id="end" type="button">${chromeIcons.exit}<span>End session</span></button></div></div></div>
+<div class="bar"><div class="brand"><span class="brand-mark">Lavish</span><span class="brand-support">Editor</span></div><div class="spacer" aria-hidden="true"></div><button class="annotate-switch" id="annotation" type="button" aria-pressed="true" title="${escapeHtml(modeToggleHint)}"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span><span>Annotate</span></button><div class="more-wrap" id="moreWrap"><button class="more-button" id="moreButton" type="button" title="More" aria-haspopup="menu" aria-expanded="false">${chromeIcons.more}</button><div class="menu more-menu" id="moreMenu" hidden><div class="menu-head"><div class="menu-label">Editing</div><button class="menu-file" id="copyPath" type="button" title="Copy path · ${escapeHtml(session.file)}">${chromeIcons.file}<span class="menu-file-text"><span class="path-head">${escapeHtml(pathHead)}</span><span class="path-tail">${escapeHtml(pathTail)}</span></span><span class="copy-hint" id="copyHint"><span class="icon-copy">${chromeIcons.copy}</span><span class="icon-check">${chromeIcons.check}</span><span id="copyHintText">Copy</span></span></button></div><div class="menu-rule"></div><button class="menu-item" id="reloadArtifact" type="button">${chromeIcons.refresh}<span>Reload artifact</span></button><button class="menu-item" id="copySnapshot" type="button">${chromeIcons.camera}<span>Copy DOM snapshot</span></button><div class="menu-rule"></div><button class="menu-item danger" id="end" type="button">${chromeIcons.exit}<span>End session</span></button></div></div></div>
 <div class="layout"><div class="frame"><iframe id="artifact" sandbox="allow-scripts allow-forms allow-popups allow-downloads" data-artifact-src="/artifact/${session.key}/index.html"></iframe></div><aside class="panel"><h2>Conversation</h2><div class="panel-scroll" id="panelScroll"><div class="chat" id="chatLog"></div><div class="annotation-pills" id="annotationPills"></div></div><div class="composer"><div class="presence-banner handoff-banner" id="handoffBanner" hidden><span>This review is open in another Lavish tab.</span><button class="handoff-takeover" id="handoffTakeover" type="button">Take over here</button></div><div class="presence-banner" id="presenceBanner" hidden>Your agent is not listening. If this persists, ask your agent to poll for updates from Lavish.</div><textarea id="chatInput" placeholder="Write a message for the agent..."></textarea><div class="send-hint" id="sendHint" hidden>Write a message or annotate an element first.</div><div class="actions" id="sendActions"><button class="button button-danger" id="sendAndEnd" type="button">${chromeIcons.exit}<span>Send &amp; End</span></button><button class="button" id="send">Send to Agent</button></div></div></aside></div>
-<div class="share-overlay" id="shareDialog" role="dialog" aria-modal="true" aria-labelledby="shareTitleText" hidden><form class="share-card" id="shareForm"><div class="share-head"><div><div class="share-kicker">Publish to <a class="share-link" href="https://ht-ml.app" target="_blank" rel="noopener noreferrer">ht-ml.app</a></div><h2 id="shareTitleText">Publish artifact</h2></div><button class="share-close" id="shareClose" type="button" aria-label="Close publish dialog"><svg width="14" height="14" viewBox="0 0 10 10" fill="none" aria-hidden="true" focusable="false"><path d="M1 1L9 9M9 1L1 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div><p class="share-note">ht-ml.app is a separate, third-party hosting service, not part of Lavish. Publishing sends this artifact to its servers.</p><p class="share-copy">This uploads this artifact to ht-ml.app with local assets inlined. Without a password, the page is PUBLIC and anyone with the link can open it. With a password, the page is PRIVATE and viewers must supply the password to view.</p><p class="share-note">Do not publish secrets. The Lavish annotation SDK is not included.</p><div class="share-grid"><label>Password (optional)<input id="sharePassword" name="password" type="password" autocomplete="new-password" placeholder="Leave blank for a public page"></label></div><div class="share-status" id="shareStatus" role="status"></div><div class="share-result" id="shareResult" hidden><label>Share URL<div class="share-copy-row"><input id="shareUrl" readonly><button class="share-copy-btn" id="copyShareUrl" type="button">Copy URL</button></div></label><label>Update key (secret)<div class="share-copy-row"><input id="shareUpdateKey" readonly><button class="share-copy-btn" id="copyUpdateKey" type="button">Copy key</button></div></label><p class="share-note">Keep the update key private. ht-ml.app returns it once and it is the only way to update or delete this page later.</p></div><div class="share-actions"><button class="share-cancel" id="shareCancel" type="button">Cancel</button><button class="button" id="sharePublish" type="submit">Publish</button></div></form></div>
-<div class="ended-overlay layout-gate-overlay" id="layoutGateOverlay"${layoutGateHidden}><div class="ended-card"><div class="ended-title" id="layoutGateTitle">Checking layout.<br>One moment.</div><p class="ended-copy" id="layoutGateCopy">Lavish is waiting for fonts and final geometry before revealing this artifact.</p><button class="button ended-action" id="layoutGateAction" type="button">Show anyway</button></div></div>
 <div class="ended-overlay" id="endedOverlay" hidden><div class="ended-card"><div class="ended-title">Session ended.<br>Return to your agent to continue.</div><p class="ended-copy">${escapeHtml(session.file)}</p></div></div>
-<div class="whiteboard-overlay" id="whiteboardOverlay" hidden><div class="whiteboard-shell"><div class="whiteboard-error" id="whiteboardError" hidden></div><button class="whiteboard-close" id="whiteboardClose" type="button" aria-label="Close whiteboard"><svg width="14" height="14" viewBox="0 0 10 10" fill="none" aria-hidden="true" focusable="false"><path d="M1 1L9 9M9 1L1 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><iframe id="whiteboardFrame" title="Excalidraw whiteboard" sandbox="allow-scripts allow-popups"></iframe></div></div>
 <script id="lavish-session" type="application/json">${sessionJson}</script>
 <script src="/chrome-client.js"></script>
-</body>
-</html>`;
-}
-
-export function createWhiteboardFrameHtml(channelToken = "") {
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lavish Whiteboard</title>
-<link rel="stylesheet" href="/whiteboard-assets/whiteboard.css">
-</head>
-<body>
-<script>window.__lavishWhiteboardChannelToken=${JSON.stringify(channelToken)};</script>
-<script src="/whiteboard-assets/whiteboard.js"></script>
 </body>
 </html>`;
 }
@@ -1901,13 +1310,6 @@ export function createSdkJs(
   artifactLoadToken = "",
   { maxAttachmentCount, maxAttachmentBytes } = {},
 ) {
-  // Serialize every helper exported by mermaid-node.js as a same-scope const so
-  // cross-helper calls (e.g. mermaidNodeFrom → mermaidNodeElement) resolve in the
-  // browser. Deriving this from the module's exports — rather than a hand-kept
-  // list — means adding a helper can never silently ReferenceError at runtime.
-  const mermaidHelperEntries = Object.entries(mermaidNode).filter(([, value]) => typeof value === "function");
-  const mermaidHelperDecls = mermaidHelperEntries.map(([name, fn]) => `const ${name}=${fn.toString()};`).join("\n");
-  const mermaidHelperKeys = mermaidHelperEntries.map(([name]) => name).join(", ");
   const revisionNumber = Number(artifactRevision);
   const revision = Number.isFinite(revisionNumber) && revisionNumber >= 0 ? Math.trunc(revisionNumber) : 0;
   const loadToken = String(artifactLoadToken || "").slice(0, 200);
@@ -1927,19 +1329,12 @@ const deriveQueueKey=${deriveLavishQueueKey.toString()};
 const isNativeInteractiveControl=${isNativeInteractiveControl.toString()};
 const MODE_TOGGLE_HOTKEY_KEY=${JSON.stringify(MODE_TOGGLE_HOTKEY_KEY)};
 const isModeToggleHotkeyEvent=${isModeToggleHotkeyEvent.toString()};
-const classifySevereTextOverflow=${classifySevereTextOverflow.toString()};
-const classifyMaterialRectEscape=${classifyMaterialRectEscape.toString()};
-const isMaterialPageOverflow=${isMaterialPageOverflow.toString()};
-const findStableLayoutFindings=${findStableLayoutFindings.toString()};
-const isNearTotalOcclusion=${isNearTotalOcclusion.toString()};
 const attachmentSizeError=${attachmentSizeError.toString()};
 const classifyAttachmentBatch=${classifyAttachmentBatch.toString()};
 const partitionDroppedFiles=${partitionDroppedFiles.toString()};
 const isTrustedAttachmentResult=${isTrustedAttachmentResult.toString()};
 const deriveAttachmentNoticeState=${deriveAttachmentNoticeState.toString()};
-${mermaidHelperDecls}
-const mermaidHelpers={ ${mermaidHelperKeys} };
-(${createArtifactSdk.toString()})(deriveQueueKey, isNativeInteractiveControl, mermaidHelpers, artifactRevision, artifactLoadToken, key, ${JSON.stringify(sdkOptions)});
+(${createArtifactSdk.toString()})(deriveQueueKey, isNativeInteractiveControl, artifactRevision, artifactLoadToken, key, ${JSON.stringify(sdkOptions)});
 })();`;
 }
 

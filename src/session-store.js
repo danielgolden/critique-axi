@@ -2,23 +2,8 @@ import crypto from "node:crypto";
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  applyDiagnosticPass,
-  dismissLayoutWarning as dismissWarningRecord,
-  hasOutstandingRepairRequest,
-  isSelectableLayoutWarning,
-  layoutWarningPromptPayload,
-  markObsoleteViewportWarnings,
-  normalizeLayoutWarningsTarget,
-  normalizeStoredWarnings,
-  queueLayoutWarnings as queueWarningRecords,
-  serializeLayoutWarnings,
-} from "./layout-warnings.js";
 import { AsyncMutex } from "./async-mutex.js";
-import { normalizeMermaidNodeTarget } from "./mermaid-node.js";
-import { EXCALIDRAW_SCENE_TARGET_TYPE, normalizeExcalidrawSceneTarget } from "./whiteboard-core.js";
 
-export const LAYOUT_WARNINGS_TARGET_TYPE = "layout-warnings";
 const MAX_ARTIFACT_FAILURES = 20;
 // How long a just-delivered attachment stays referenced after `takeFeedback`
 // hands its path to the agent. The sweeper's reference set is built from PENDING
@@ -100,9 +85,6 @@ export class SessionStore {
       status: existingStatus === "feedback" && existingPrompts.length === 0 ? "open" : existingStatus,
       pending_prompts: existing.pending_prompts || 0,
       prompts: existingPrompts,
-      // The warning inbox is durable review state, not deliverable feedback: reopening a session
-      // must never silently drop unresolved warnings the user has not triaged yet.
-      layout_warnings: normalizeStoredWarnings(existing.layout_warnings),
       artifact_revision: normalizeRevision(existing.artifact_revision),
       artifact_failures: Array.isArray(existing.artifact_failures) ? existing.artifact_failures : [],
       // Carried across a reopen on purpose: this list is what keeps a just-delivered
@@ -169,47 +151,7 @@ export class SessionStore {
       };
     }
 
-    const revision = normalizeRevision(session.artifact_revision);
-    const at = new Date().toISOString();
-    let warnings = normalizeStoredWarnings(session.layout_warnings);
-    const layoutPlans = [];
-    const conflicts = new Set();
-    for (const prompt of normalizedPrompts) {
-      const warningIds = layoutWarningPromptIds(prompt);
-      if (warningIds === null) {
-        layoutPlans.push({
-          prompt,
-          warningIds: null,
-          expectedRevision: null,
-          conflicts: [],
-          queueIds: [],
-          hadKnownWarning: false,
-        });
-        continue;
-      }
-      const plan = planLayoutWarningPrompt(warnings, prompt, revision);
-      for (const id of plan.conflicts) conflicts.add(id);
-      layoutPlans.push({ prompt, ...plan });
-    }
-    if (conflicts.size > 0) {
-      return {
-        conflict: true,
-        session,
-        warning_ids: [...conflicts],
-        warnings: serializeLayoutWarnings(warnings),
-      };
-    }
-    const acceptedPrompts = [];
-    for (const plan of layoutPlans) {
-      if (plan.warningIds === null) {
-        acceptedPrompts.push(plan.prompt);
-        continue;
-      }
-      const result = queueWarningRecords(warnings, plan.queueIds, { revision, at });
-      warnings = result.warnings;
-      if (result.queued.length > 0 || !plan.hadKnownWarning) acceptedPrompts.push(plan.prompt);
-    }
-    session.layout_warnings = warnings;
+    const acceptedPrompts = normalizedPrompts;
     const userMessages = acceptedPrompts
       .filter((prompt) => prompt.tag === "message" && prompt.prompt)
       .map((prompt) => ({ role: "user", text: prompt.prompt, at: new Date().toISOString() }));
@@ -330,108 +272,6 @@ export class SessionStore {
     });
   }
 
-  // Fold one browser diagnostic pass into the passive warning inbox. This deliberately does NOT
-  // touch session status or queue feedback: detection alone must never wake an agent.
-  /**
-   * @param {{ viewportClasses?: string[] }} [options]
-   */
-  async recordLayoutDiagnostics(key, payload, options = {}) {
-    return this.runExclusive(async () => {
-      const viewportClasses = options.viewportClasses;
-      const state = await this.readState();
-      const session = state.sessions[key];
-      if (!session) {
-        return null;
-      }
-      const revision = normalizeRevision(session.artifact_revision);
-      const load = this.artifactLoads.get(key);
-      const artifactLoadToken = String(payload?.artifact_load_token || payload?.artifactLoadToken || "");
-      const reportedRevision = parseDiagnosticRevision(payload);
-      const passSequence = parsePassSequence(payload);
-      if (
-        !load ||
-        artifactLoadToken !== load.artifactLoadToken ||
-        !reportedRevision.present ||
-        reportedRevision.value !== load.artifactRevision ||
-        !passSequence.present ||
-        passSequence.value <= load.lastPassSequence
-      ) {
-        return {
-          session,
-          changed: false,
-          stale: true,
-          warnings: serializeLayoutWarnings(session.layout_warnings),
-        };
-      }
-      load.lastPassSequence = passSequence.value;
-      const at = new Date().toISOString();
-      const pass = applyDiagnosticPass(session.layout_warnings, {
-        complete: payload.complete !== false,
-        targetPresenceComplete: payload.target_presence_complete === true || payload.targetPresenceComplete === true,
-        viewportWidth: payload.viewport_width ?? payload.viewportWidth,
-        findings: payload.findings || payload.layout_warnings || payload.layoutWarnings || [],
-        revision,
-        at,
-      });
-      let warnings = pass.warnings;
-      let changed = pass.changed;
-      if (viewportClasses) {
-        const obsolete = markObsoleteViewportWarnings(warnings, viewportClasses, { at, revision });
-        warnings = obsolete.warnings;
-        changed = changed || obsolete.changed;
-      }
-      if (!changed) {
-        return { session, changed: false, warnings: serializeLayoutWarnings(warnings) };
-      }
-      session.layout_warnings = warnings;
-      session.updated_at = at;
-      await this.writeState(state);
-      return { session, changed: true, warnings: serializeLayoutWarnings(warnings) };
-    });
-  }
-
-  // Prepare the user's explicit triage action. The ordinary prompt queue commits it when sent.
-  async prepareLayoutWarningFixes(key, ids) {
-    return this.runExclusive(async () => {
-      const state = await this.readState();
-      const session = state.sessions[key];
-      if (!session) {
-        return null;
-      }
-      const revision = normalizeRevision(session.artifact_revision);
-      const at = new Date().toISOString();
-      const result = queueWarningRecords(session.layout_warnings, ids, { revision, at });
-      if (!result.queued.length) {
-        return { session, queued: [], prompt: null, warnings: serializeLayoutWarnings(session.layout_warnings) };
-      }
-      return {
-        session,
-        queued: result.queued,
-        prompt: layoutWarningPromptPayload(result.queued),
-        warnings: serializeLayoutWarnings(session.layout_warnings),
-      };
-    });
-  }
-
-  async dismissLayoutWarning(key, id) {
-    return this.runExclusive(async () => {
-      const state = await this.readState();
-      const session = state.sessions[key];
-      if (!session) {
-        return null;
-      }
-      const revision = normalizeRevision(session.artifact_revision);
-      const result = dismissWarningRecord(session.layout_warnings, id, { revision });
-      if (!result.changed) {
-        return { session, changed: false, warnings: serializeLayoutWarnings(session.layout_warnings) };
-      }
-      session.layout_warnings = result.warnings;
-      session.updated_at = new Date().toISOString();
-      await this.writeState(state);
-      return { session, changed: true, warnings: serializeLayoutWarnings(result.warnings) };
-    });
-  }
-
   // The narrow fatal path: failures that make the review itself unusable (the artifact cannot be
   // served, or one of its own local assets cannot be loaded). These are NOT layout findings and
   // do not enter the passive inbox - they still reach the agent immediately, because there is no
@@ -471,27 +311,6 @@ export class SessionStore {
       session.updated_at = new Date().toISOString();
       await this.writeState(state);
       return { session, changed: true };
-    });
-  }
-
-  async listLayoutWarnings(key) {
-    return this.runExclusive(async () => {
-      const state = await this.readState();
-      const session = state.sessions[key];
-      if (!session) return null;
-      return {
-        warnings: serializeLayoutWarnings(session.layout_warnings),
-        revision: normalizeRevision(session.artifact_revision),
-      };
-    });
-  }
-
-  async hasOutstandingLayoutRepairs(key) {
-    return this.runExclusive(async () => {
-      const state = await this.readState();
-      const session = state.sessions[key];
-      if (!session) return false;
-      return normalizeStoredWarnings(session.layout_warnings).some(hasOutstandingRepairRequest);
     });
   }
 
@@ -674,13 +493,6 @@ function normalizePrompt(prompt) {
   return { prompt: normalized, malformed };
 }
 
-function layoutWarningPromptIds(prompt) {
-  if (prompt?.tag !== "layout-warnings" || prompt.target?.type !== LAYOUT_WARNINGS_TARGET_TYPE) return null;
-  return Array.isArray(prompt.target.warnings)
-    ? prompt.target.warnings.map((warning) => String(warning?.id || "")).filter(Boolean)
-    : [];
-}
-
 // Client-supplied attachment refs are stripped to just the fields the client is
 // allowed to influence: the content-hash `id` and a display-only `name`. Path,
 // mime, size, and dimensions are never taken from the payload (see queuePrompts).
@@ -783,35 +595,6 @@ async function resolvePromptAttachments(refs, key, options = {}) {
   return { resolved, rejected };
 }
 
-function planLayoutWarningPrompt(warnings, prompt, revision) {
-  const warningIds = layoutWarningPromptIds(prompt);
-  const hasRevision = Object.hasOwn(prompt.target || {}, "artifact_revision");
-  const expectedRevision = hasRevision ? parseRevisionValue(prompt.target.artifact_revision) : null;
-  const conflicts = [];
-  const queueIds = [];
-  let hadKnownWarning = false;
-
-  for (const id of warningIds) {
-    const warning = warnings.find((candidate) => candidate.id === id);
-    if (!warning) continue;
-    hadKnownWarning = true;
-    const duplicate =
-      warning.status === "queued" &&
-      Boolean(warning.queued_at) &&
-      expectedRevision !== null &&
-      warning.queued_revision === expectedRevision;
-    if (duplicate) continue;
-    if (hasRevision && (expectedRevision === null || expectedRevision !== revision)) {
-      conflicts.push(id);
-      continue;
-    }
-    if (isSelectableLayoutWarning(warning)) queueIds.push(id);
-    else if (hasRevision) conflicts.push(id);
-  }
-
-  return { warningIds, expectedRevision, conflicts, queueIds, hadKnownWarning };
-}
-
 function normalizeRevision(value) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
@@ -827,13 +610,6 @@ function parseDiagnosticRevision(payload) {
   const present = Object.hasOwn(source, "artifact_revision") || Object.hasOwn(source, "artifactRevision");
   if (!present) return { present: false, value: null };
   return { present: true, value: parseRevisionValue(source.artifact_revision ?? source.artifactRevision) };
-}
-
-function parsePassSequence(payload) {
-  const source = payload && typeof payload === "object" ? payload : {};
-  const present = Object.hasOwn(source, "artifact_pass_sequence") || Object.hasOwn(source, "artifactPassSequence");
-  const value = Number(source.artifact_pass_sequence ?? source.artifactPassSequence);
-  return { present, value: Number.isSafeInteger(value) && value > 0 ? value : null };
 }
 
 const ARTIFACT_FAILURE_KINDS = new Set(["artifact-unavailable", "artifact-asset-unavailable"]);
@@ -853,9 +629,6 @@ function normalizeArtifactFailures(failures) {
 
 function normalizeTarget(target) {
   if (!target || typeof target !== "object" || Array.isArray(target)) return null;
-  if (target.type === "mermaid-node") return normalizeMermaidNodeTarget(target);
-  if (target.type === EXCALIDRAW_SCENE_TARGET_TYPE) return normalizeExcalidrawSceneTarget(target);
-  if (target.type === LAYOUT_WARNINGS_TARGET_TYPE) return normalizeLayoutWarningsTarget(target);
   // text-range and any other/legacy target shapes pass through unchanged.
   return JSON.parse(JSON.stringify(target));
 }
