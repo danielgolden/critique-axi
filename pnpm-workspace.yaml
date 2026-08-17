@@ -6,7 +6,10 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   - axi-sdk-js
   - critique-axi
-onlyBuiltDependencies:
-  - esbuild
+# esbuild ships a native binary blocked by some binary-authorization policies
+# (e.g. Santa). Its postinstall self-check is not needed for esbuild to work -
+# the platform binary is installed by the @esbuild/<platform> optional dep - so
+# never run it. The bundle build invokes esbuild directly and still works where
+# the binary is permitted (see scripts/build-optional.js).
 allowBuilds:
-  esbuild: true
+  esbuild: false

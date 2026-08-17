@@ -7,7 +7,7 @@ test("check script runs all verification commands", async () => {
   const checkCommands = packageJson.scripts.check.split(" && ");
 
   assert.deepEqual(checkCommands, [
-    "npm run build",
+    "node scripts/build-optional.js",
     "npm run lint",
     "npm run format:check",
     "npm run typecheck",
